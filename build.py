@@ -21,8 +21,8 @@ HEAD = """<!doctype html>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="CA Coach">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#F2F4F5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#111316" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0B2B3A">
+<script>try{var t=(JSON.parse(localStorage.getItem("cac-prefs"))||{}).theme;if(!localStorage.getItem("cac-dusk")||!t)t="dark";if(t!=="auto")document.documentElement.setAttribute("data-theme",t)}catch(_){document.documentElement.setAttribute("data-theme","dark")}</script>
 <meta name="format-detection" content="telephone=no">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">

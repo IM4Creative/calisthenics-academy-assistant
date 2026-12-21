@@ -1651,7 +1651,7 @@ function fallbackDL(blob,name){try{const u=URL.createObjectURL(blob),a=document.
 document.addEventListener("click",e=>{const t=e.target.closest&&e.target.closest("[data-logodl]");if(t){e.preventDefault();downloadLogo()}});
 document.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.dataset&&e.target.dataset.logodl!==undefined){e.preventDefault();downloadLogo()}});
 /* appearance + feel, saved on this device */
-const PREF_DEF={theme:"light",tRep:"on",accent:"teal",text:"m",motion:"on",sound:"on",haptics:"on",density:"cozy",intro:"session",tLook:"number",tTheme:"phase",tSize:"l",tTone:"classic",tVoice:"off",tWarn:"3",tHalf:"off",tVibe:"on",tReady:"5",tAdvance:"auto",tWake:"on"};
+const PREF_DEF={theme:"dark",tRep:"on",accent:"teal",text:"m",motion:"on",sound:"on",haptics:"on",density:"cozy",intro:"session",tLook:"number",tTheme:"phase",tSize:"l",tTone:"classic",tVoice:"off",tWarn:"3",tHalf:"off",tVibe:"on",tReady:"5",tAdvance:"auto",tWake:"on"};
 const PREF=(()=>{try{return {...PREF_DEF,...JSON.parse(localStorage.getItem("cac-prefs")||"{}")}}catch(_){return {...PREF_DEF}}})();
 const ACCENTS={teal:["#0E97AE","linear-gradient(120deg,#0B8297 0%,#12A9BF 55%,#5CE1E6 130%)","Teal"],ocean:["#2F6FE8","linear-gradient(120deg,#2F6FE8 0%,#4C8DFF 55%,#A9C8FF 130%)","Ocean"],
   violet:["#7E5CEB","linear-gradient(120deg,#6A45E0 0%,#9B7BF4 55%,#CDBDFB 130%)","Violet"],rose:["#E3609E","linear-gradient(120deg,#D9468C 0%,#F07EB4 55%,#F9C0DA 130%)","Rose"],
@@ -1666,7 +1666,8 @@ function applyPrefs(){
   r.setAttribute("data-motion",PREF.motion);r.setAttribute("data-density",PREF.density);
   const mc=document.querySelector('meta[name="theme-color"]');document.querySelectorAll('meta[name="theme-color"]').forEach(x=>x.setAttribute("content",PREF.theme==="dark"?"#0B2B3A":"#8FDDE8"));
 }
-try{if(PREF.theme==="auto"&&!localStorage.getItem("cac-sky")){PREF.theme="light";localStorage.setItem("cac-prefs",JSON.stringify(PREF))}localStorage.setItem("cac-sky","1")}catch(_){}
+/* Dark is the look since 2026-12-21: everyone moves over once, and can pick Light or Auto again in Settings. */
+try{if(!localStorage.getItem("cac-dusk")){PREF.theme="dark";localStorage.setItem("cac-prefs",JSON.stringify(PREF));localStorage.setItem("cac-dusk","1")}}catch(_){}
 function setPref(k,v){PREF[k]=v;try{localStorage.setItem("cac-prefs",JSON.stringify(PREF))}catch(_){}applyPrefs()}
 applyPrefs();
 document.addEventListener("DOMContentLoaded",()=>{const h=document.getElementById("hdrLogo");if(h)h.innerHTML=logoSVG("")});

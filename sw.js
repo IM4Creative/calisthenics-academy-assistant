@@ -1,7 +1,7 @@
 /* Calisthenics Academy Coach: offline support. The app shell is cached so it opens with no signal;
    pages come from the network first so updates arrive, fonts are cached after first use. */
-const CACHE="cac-e10ec091b5";
-const SHELL=["./","./index.html","./manifest.webmanifest","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png","./auth.js?v=e10ec091b5","./firebase-config.js?v=e10ec091b5"];
+const CACHE="cac-e9acb516d1";
+const SHELL=["./","./index.html","./manifest.webmanifest","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png","./auth.js?v=e9acb516d1","./firebase-config.js?v=e9acb516d1"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:"reload"})))).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k.startsWith("cac-")&&k!=="cac-fonts"&&k!=="cac-coach"&&k!=="cac-libs").map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener("fetch",e=>{
