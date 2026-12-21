@@ -2,9 +2,14 @@
 """Build the iPhone app (index.html) from src/coach.html, the same source the Claude artifact uses.
 Run:  python3 build.py   then commit and push. The service worker cache name changes with every build,
 so installed phones pick up the new version the next time the app opens online."""
-import hashlib, pathlib, re
+import hashlib, json, pathlib, re
 root = pathlib.Path(__file__).parent
 src = (root / "src" / "coach.html").read_text(encoding="utf-8")
+clips = json.loads((root / "coach" / "clips.json").read_text(encoding="utf-8"))
+missing = [f for c in clips.values() for f in (c["f"], c["p"]) if not (root / "coach" / f).exists()]
+assert not missing, f"coach files missing, run phone_pack.py again: {missing}"
+# the coach: file names carry a hash of what is inside, so a redrawn move always reaches phones
+src = src.replace("/*CLIPS*/{}/*END*/", (root / "coach" / "clips.json").read_text(encoding="utf-8"))
 ver = hashlib.sha1((src + "".join((root / f).read_text(encoding="utf-8") for f in ("auth.js", "firebase-config.js", "sw.template.js", "manifest.webmanifest"))).encode()).hexdigest()[:10]
 
 HEAD = """<!doctype html>
