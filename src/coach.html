@@ -1124,7 +1124,7 @@ html.standalone,html.standalone body{-webkit-tap-highlight-color:transparent;-we
 }
 /* the stage: the island always sits in the same square, a jump may go over the top */
 .cstage{position:relative;width:100%;height:100%;container-type:size;display:grid;place-items:center}
-.cstage .cbox{position:relative;width:min(106cqw,102cqh/var(--tall,1));aspect-ratio:1/var(--tall,1);flex:none;margin:-10cqh -10cqw;translate:0 -2%}
+.cstage .cbox{position:relative;width:min(106cqw,102cqh/var(--fit,1));aspect-ratio:1/var(--tall,1);flex:none;margin:-10cqh -10cqw;translate:0 -2%}
 .cstage .cbob{position:absolute;inset:0}
 .cstage canvas{position:absolute;left:0;bottom:0;width:100%;height:auto;display:block}
 .cstage .cfall{display:none;position:absolute;inset:0;margin:auto;height:fit-content;padding:12px;border-radius:24px;background:var(--panel);box-shadow:var(--lift);width:min(82cqw,300px)}
@@ -1184,7 +1184,7 @@ body.home .r-note{align-self:center;margin-top:8px;border-radius:99px;background
 }
 #run.run-done .run-stage{flex:1 1 0;min-height:120px;margin-top:8px}#run.run-done.coached .run-main{flex:none;gap:4px;padding-bottom:18px}
 #run.run-done.coached .done-logo,#run.run-done.coached .chevrow{display:none}#run.run-done .breath,#run.run-done .tally,#run.run-done .sparks{display:none}
-#run.run-done .cstage .cbox{width:min(92cqw,90cqh/var(--tall,1));margin:-5cqh -5cqw;translate:0 2%}#run.run-done.coached .run-big{font-size:2.8rem}
+#run.run-done .cstage .cbox{width:min(92cqw,90cqh/var(--fit,1));margin:-5cqh -5cqw;translate:0 2%}#run.run-done.coached .run-big{font-size:2.8rem}
 :root[data-theme="dark"] #run.coached :is(.run-next,.run-unit,.kicker),:root[data-theme="dark"] body.home .h-sub{color:#D5E4E8}#run.run-done.coached .run-main .f{margin-top:8px!important}
 @media (orientation:landscape) and (max-height:600px){
   #run.coached:not(.run-done){grid-template-areas:"top top" "bar bar" "coach a" "coach big" "coach ctl";grid-template-rows:auto auto auto minmax(0,1fr) auto}
@@ -2356,7 +2356,7 @@ class Coach{
     film(ref.clip).then(async F=>{
       const base=await createImageBitmap(F.pics[0]);if(me!==this.run)return base.close();
       this.el.classList.remove("nofilm");this.drop();if(this.base)this.base.close();this.F=F;this.base=base;this.hold=ref.hold;this.t=0;this.last=0;this.at=-1;
-      this.cv.width=F.k.w;this.cv.height=F.k.h;this.el.style.setProperty("--tall",/^alive-/.test(ref.clip)?1:Math.max(1,F.k.h/F.k.w).toFixed(3));this.paint(null);
+      this.cv.width=F.k.w;this.cv.height=F.k.h;{const t=/^alive-/.test(ref.clip)?1:Math.max(1,F.k.h/F.k.w),y=this.el.style;y.setProperty("--tall",t.toFixed(3));y.setProperty("--fit",(t>1?Math.max(1,t*1.12):1).toFixed(3))}this.paint(null);
       if(ref.hold&&F.k.n>1)this.t=F.k.peak/30;
       this.tick(me);
     }).catch(()=>{if(me===this.run){this.F=null;this.fall(o.move)}});
