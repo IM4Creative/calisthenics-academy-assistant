@@ -13,7 +13,7 @@ src = src.replace("/*CLIPS*/{}/*END*/", (root / "coach" / "clips.json").read_tex
 icons = json.loads((root / "coach" / "icons.json").read_text(encoding="utf-8"))
 assert (root / "coach" / icons["f"]).exists(), "icon picture missing, run icons_pack.py again"
 src = src.replace("/*ICONS*/null/*END*/", json.dumps(icons, separators=(",", ":")))
-ver = hashlib.sha1((src + "".join((root / f).read_text(encoding="utf-8") for f in ("auth.js", "firebase-config.js", "sw.template.js", "manifest.webmanifest"))).encode()).hexdigest()[:10]
+ver = hashlib.sha1((src + "".join((root / f).read_text(encoding="utf-8") for f in ("auth.js", "firebase-config.js", "sw.template.js", "manifest.webmanifest", "privacy.html"))).encode()).hexdigest()[:10]
 
 HEAD = """<!doctype html>
 <html lang="en">

@@ -2045,7 +2045,7 @@ async function saveAvatar(){
   const av={kind:"text",icon:"letter",img:null,...pickAv(S.udraft)};if(!av.img)av.img=null;
   try{await saveProfile({avatar:av})}catch(_){return toast("Couldn't save your icon. Try again.")}
   /* groups can't read your private profile, so copy the icon onto each group you belong to */
-  await Promise.all(myGroups().map(g=>S.db.doc("groups/"+g.id).update({members:{[S.uid]:{av}}}).catch(()=>{})));
+  if(V2())syncMyGroups();else await Promise.all(myGroups().map(g=>S.db.doc("groups/"+g.id).update({members:{[S.uid]:{av}}}).catch(()=>{})));
   closeSheet();drawBadge();render();toast(av.img?"Photo saved.":"Photo removed.");publishCard();
 }
 const wSvg=w=>`<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WICONS[wIconKey(w)]}</svg>`;
@@ -2208,7 +2208,7 @@ function moreStats(){
         <div class="rec"><span>Hardest effort</span><b class="num">${F.maxEff||"—"}</b></div>
       </div>
     ${rows.length?`<section><h2 class="sec">All workouts done</h2><div class="rows">${rows.map(f=>`<button class="item tile" ${WMAP[f.id]?`data-open-workout="${esc(f.id)}"`:"disabled"}>${WMAP[f.id]?wThumb(WMAP[f.id],{locked:false}):"<span></span>"}<div class="main"><h3>${esc(f.name)}</h3><div class="sub">Average effort ${(f.sum/f.n).toFixed(1)}</div></div><span class="end num">${f.n}×</span></button>`).join("")}</div></section>`:""}
-    ${S.local?"":`<label class="share-tog"><input type="checkbox" data-sharestats="1" ${sharing()?"checked":""}><span><b>Share my athlete card</b><small>Others see your level, stats and badges. Notes stay private.</small></span></label>`}
+    ${S.local?"":`<label class="share-tog"><input type="checkbox" data-sharestats="1" ${sharing()?"checked":""}><span><b>Share my athlete card</b><small>${V2()?"People in your groups":"Others"} see your level, stats and badges. Notes stay private.</small></span></label>`}
     <details class="xp-guide"><summary>How XP works</summary><p>Each completed workout earns 40 XP, plus 4 per minute and 15 per tier. The first time you complete a workout adds 50. Every workout you unlock adds 100, and badges add 50, 150 or 300. Difficulty changes workout XP: Super Easy −30%, Easy −15%, Hard +15%, Expert +30%. On a surprise Double XP Day, workouts earn twice their XP. Each level needs 30% more XP than the one before.</p></details>
   </div>`;
 }
@@ -2626,9 +2626,86 @@ function graph(ws){
     <svg class="tedges" width="${W}" height="${H+22}" viewBox="0 0 ${W} ${H+22}" aria-hidden="true"><g transform="translate(0 22)">${edges.join("")}</g></svg><div class="tnodes">${nodes}</div></div></div>`;
 }
 
+/* ---------- what other people send: cleaned before anything draws it ---------- */
+const cleanDeep=(v,d=0)=>typeof v==="string"?v.slice(0,16500).replace(/[<>"`]/g,c=>({"<":"‹",">":"›",'"':"”","`":"’"}[c])):
+  Array.isArray(v)?(d>7?[]:v.slice(0,200).map(x=>cleanDeep(x,d+1))):
+  v&&typeof v==="object"?(d>7?{}:Object.fromEntries(Object.entries(v).slice(0,200).filter(([k])=>k!=="__proto__").map(([k,x])=>[cleanDeep(k,9),cleanDeep(x,d+1)]))):
+  typeof v==="number"?(isFinite(v)?v:0):typeof v==="boolean"?v:null;
+const asNum=v=>{const n=+v;return isFinite(n)?n:0},asObj=v=>v&&typeof v==="object"&&!Array.isArray(v)?v:{},asArr=v=>Array.isArray(v)?v:[],asStr=v=>typeof v==="string"?v:"";
+const asDay=v=>/^\d{4}-\d\d-\d\d$/.test(v)?v:"2026-01-01",numMap=o=>Object.fromEntries(Object.entries(asObj(o)).map(([k,v])=>[k,asNum(v)]));
+function cleanCard(raw){
+  const c=asObj(cleanDeep(raw));
+  ["L","xp","streak","best","sessions","mins","badges","unlocked","tests","into","need","added","avgEff"].forEach(k=>c[k]=asNum(c[k]));if(c.total!=null)c.total=asNum(c.total);
+  ["title","fav","dist","nick","motto","goal","city","banner"].forEach(k=>c[k]=asStr(c[k]));
+  const w=asObj(c.week),pv=asObj(c.prev);c.week={k:asStr(w.k),n:asNum(w.n),xp:asNum(w.xp),mins:asNum(w.mins)};c.prev={k:asStr(pv.k),xp:asNum(pv.xp)};c.pod=numMap(c.pod);c.av=asObj(c.av);
+  c.recent=asArr(c.recent).map(asObj).slice(0,15).map(x=>({w:asStr(x.w),n:asStr(x.n),d:asDay(x.d),e:asNum(x.e),s:asNum(x.s),b:asStr(x.b),t:asNum(x.t),at:asStr(x.at)}));
+  c.favs=asArr(c.favs).map(asObj).slice(0,3).map(x=>({id:asStr(x.id),name:asStr(x.name),n:asNum(x.n),avg:asNum(x.avg)}));
+  c.earned=asArr(c.earned);c.heat=/^\d{84}$/.test(c.heat)?c.heat:null;c.wk=asArr(c.wk).map(asNum);c.effs=asArr(c.effs).map(asNum);c.mix=numMap(c.mix);
+  c.done=Object.fromEntries(Object.entries(asObj(c.done)).map(([k,v])=>[k,[asNum(asArr(v)[0]),asNum(asArr(v)[1])]]));
+  if(c.recs){const q=asObj(c.recs),pair=v=>Array.isArray(v)?[asDay(v[0]),asNum(v[1])]:null;
+    c.recs={best:asNum(q.best),maxEff:asNum(q.maxEff),bestWeek:pair(q.bestWeek),bestDay:pair(q.bestDay),longest:Array.isArray(q.longest)?[asNum(q.longest[0]),asStr(q.longest[1])]:null,farthest:Array.isArray(q.farthest)?[asNum(q.farthest[0]),asStr(q.farthest[1]),asStr(q.farthest[2])]:null}}
+  return c;
+}
+function cleanGroup(id,raw){
+  const g=asObj(cleanDeep(raw)),ids=new Set(asArr(g.memberIds));["name","about","tagline","level","schedule","spot","rules","code","icon","grad","cover","ownerId"].forEach(k=>g[k]=asStr(g[k]));g.av=asObj(g.av);
+  g.members=Object.fromEntries(Object.entries(asObj(raw.members)).filter(([k,v])=>v&&ids.has(k)).map(([k,v])=>{const m=asObj(cleanDeep(v));return [k,{...m,name:asStr(m.name),av:m.av?asObj(m.av):null}]}));
+  return {...g,id,_me:asObj(raw.members)[S.uid]};
+}
+function cleanEvent(id,gid,raw){
+  const e=asObj(cleanDeep(raw));["title","startsAt","location","details","hostId"].forEach(k=>e[k]=asStr(e[k]));
+  e.rsvps=asObj(e.rsvps);e.workouts=asArr(e.workouts).map(asObj).map(w=>({...w,id:asStr(w.id),name:asStr(w.name),duration:asStr(w.duration),branch:asStr(w.branch)}));
+  return {...e,id,gid};
+}
+
 /* ---------- groups & events ---------- */
+/* v2 = the app's own Firebase: a group is visible to its members only, and joined with its invite code */
+const V2=()=>!!(S.db&&S.db.v2&&!S.local);
+S.cards={};S.cardsAt={};
+const invitePreview=g=>({gid:g.id,name:g.name,about:g.about||"",icon:g.icon||"letter",grad:g.grad||"",av:pickAv(g.av||{})});
+const myEntry=(role,code)=>({at:new Date().toISOString(),role,name:myName().slice(0,60),av:myGroupAv(),...(code?{code}:{})});
+const myGroupAv=()=>{const a=pickAv(myAv()||{});if(a.img&&a.img.length>16000)delete a.img;return a};
+/* a group's cards are fetched when someone looks, at most every 5 minutes */
+async function loadCards(gid){
+  if(!V2()||Date.now()-(S.cardsAt[gid]||0)<3e5)return;S.cardsAt[gid]=Date.now();
+  try{const s=await S.db.collection("groups/"+gid+"/cards").limit(50).get();S.cards[gid]=Object.fromEntries(s.docs.map(d=>[d.id,cleanCard(d.data())]));
+    S.athletes=Object.assign({},...Object.values(S.cards));render();refreshSheet();checkPodium()}catch(_){}
+}
+/* once a day until last week's podium is settled */
+function podiumDaily(){
+  if(!V2()||!sharing()||lastWkKey() in ((S.profile&&S.profile.podium)||{}))return;
+  const gs=myGroups().filter(g=>memberIds(g).length>=POD_MIN);if(!gs.length)return;
+  try{if(localStorage.getItem("cac-pod-day")===todayISO())return;localStorage.setItem("cac-pod-day",todayISO())}catch(_){}
+  gs.forEach(g=>loadCards(g.id));
+}
+/* my name and photo inside each group, and the invite preview for groups I own */
+S.tried={};
+function syncMyGroups(){
+  if(!V2()||!S.pLoaded||S.deleting)return;
+  const name=myName().slice(0,60),av=myGroupAv(),sig=JSON.stringify([name,av]);
+  myGroups().forEach(g=>{
+    const me=g._me||{},k=g.id+sig;
+    if(JSON.stringify([me.name||"",pickAv(me.av||{})])!==sig&&!S.tried[k]){S.tried[k]=1;S.db.batch([["patch","groups/"+g.id,{[`members.${S.uid}.name`]:name,[`members.${S.uid}.av`]:av}]]).catch(()=>{})}
+    if(g.ownerId===S.uid&&!g.v&&!S.tried[g.id]){S.tried[g.id]=1;S.db.batch([["patch","groups/"+g.id,{v:2,privacy:"private"}],["set","invites/"+g.code,invitePreview(g)]]).catch(()=>{})}
+  });
+  publishCard();podiumDaily();
+}
+/* groups made before memberIds existed. Works only until the members-only rules are published, then never runs again. */
+async function upgradeOldGroups(){
+  try{if(localStorage.getItem("cac-groups-v2"))return}catch(_){return}
+  try{const s=await S.db.collection("groups").get();
+    for(const d of s.docs){const g=d.data();if(g.memberIds)continue;const all=Object.entries(g.members||{}),gone=all.filter(([,v])=>!v);
+      await S.db.batch([["patch","groups/"+d.id,{memberIds:all.filter(([,v])=>v).map(([k])=>k),privacy:"private",...Object.fromEntries(gone.map(([k])=>["members."+k,S.db.gone]))}]])}
+  }catch(e){if(e&&e.code==="permission-denied")try{localStorage.setItem("cac-groups-v2","1")}catch(_){}}
+}
+async function wipeGroup(g){
+  const base="groups/"+g.id,ops=[];for(const c of ["events","cards"])(await S.db.collection(base+"/"+c).get()).docs.forEach(d=>ops.push(["delete",`${base}/${c}/${d.id}`]));
+  while(ops.length>400)await S.db.batch(ops.splice(0,400));
+  await S.db.batch([...ops,...(g.v?[["delete","invites/"+g.code]]:[]),["delete",base]]);
+}
+const leaveOps=(gid,uid)=>[["delete",`groups/${gid}/cards/${uid}`],["patch","groups/"+gid,{["members."+uid]:S.db.gone,memberIds:S.db.minus(uid)}]];
 const APP_URL=window.CAC_STANDALONE?location.origin+location.pathname:"https://claude.ai/artifact/AHYHT3mpdEodC1pTVi88cs";
 const isMember=g=>!!(g&&g.members&&g.members[S.uid]);
+const isMemberId=(g,id)=>!!(g.members&&g.members[id]);
 const memberIds=g=>Object.entries(g.members||{}).filter(([,v])=>v).map(([k])=>k);
 const myGroups=()=>S.groups.filter(isMember).sort((a,b)=>a.name.localeCompare(b.name));
 const canManage=g=>g&&(g.ownerId===S.uid||S.isAdmin);
@@ -2643,7 +2720,8 @@ function syncEventSubs(){
   const want=new Set(myGroups().slice(0,20).map(g=>g.id));
   Object.keys(S.evSubs).forEach(gid=>{if(!want.has(gid)){S.evSubs[gid]();delete S.evSubs[gid];delete S.events[gid]}});
   want.forEach(gid=>{if(S.evSubs[gid])return;
-    S.evSubs[gid]=S.db.doc("groups/"+gid).collection("events").onSnapshot(s=>{S.events[gid]=s.docs.map(d=>({id:d.id,gid,...d.data()})).sort((a,b)=>String(a.startsAt).localeCompare(String(b.startsAt)));render();refreshSheet()},()=>{})});
+    const evs=S.db.doc("groups/"+gid).collection("events");
+    S.evSubs[gid]=(V2()?evs.orderBy("startsAt","desc").limit(40):evs).onSnapshot(s=>{S.events[gid]=s.docs.map(d=>cleanEvent(d.id,gid,d.data())).sort((a,b)=>String(a.startsAt).localeCompare(String(b.startsAt)));render();refreshSheet()},()=>{})});
   render();refreshSheet();
 }
 function upcoming(n){const now=Date.now()-3*3600e3;return Object.values(S.events).flat().filter(e=>evDate(e).getTime()>=now).sort((a,b)=>evDate(a)-evDate(b)).slice(0,n)}
@@ -2679,15 +2757,16 @@ function inviteSheet(){
 }
 function viewGroups(){
   if(STANDALONE&&(!S.db||S.local))return `<div class="stack">${groupsNotice()}</div>`;
-  const mine=myGroups(),pub=S.groups.filter(g=>g.privacy==="public"&&!isMember(g)).sort((a,b)=>memberIds(b).length-memberIds(a).length);
+  const mine=myGroups(),pub=V2()?[]:S.groups.filter(g=>g.privacy==="public"&&!isMember(g)).sort((a,b)=>memberIds(b).length-memberIds(a).length);
   const actions=`<div class="row" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn go" data-g="create">+ Create Group</button><button class="btn ghost" data-g="code">Join with Code</button></div>
     <button class="invite-cta" data-invite="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M19 8v6M16 11h6"/></svg><span><b>Invite friends</b><small>${mine.length?"Send an invite link to your group":"Share the app so friends can train with you"}</small></span></button>`;
   const up=upcoming(6);
   const evs=up.length?panel("teal","Upcoming Events",`<div class="list">${up.map(e=>evRow(e)).join("")}</div>`):"";
   const gRow=g=>{const n=memberIds(g).length,next=(S.events[g.id]||[]).find(e=>evDate(e)>=Date.now());
-    return `<button class="item" data-group="${esc(g.id)}">${gAv(g)}<div class="main"><h3>${esc(g.name)}</h3>${g.tagline?`<div class="sub" style="font-style:italic">${esc(g.tagline)}</div>`:""}<div class="sub">${n} member${n===1?"":"s"}${g.schedule?` · ${esc(g.schedule)}`:""}${next?` · Next: ${esc(next.title)}, ${esc(fmtWhen(next))}`:""}</div></div><span class="tag ${g.privacy==="public"?"Beginner":"lv"}">${g.privacy==="public"?"Public":"Private"}</span></button>`};
-  const minePanel=panel("teal",`My Groups · ${mine.length}`,mine.length?`<div class="list">${mine.map(gRow).join("")}</div>`:`<div class="empty"><h3>You're not in a group yet</h3>Create one for your crew, join a public group below, or open an invite link someone sent you.</div>`);
+    return `<button class="item" data-group="${esc(g.id)}">${gAv(g)}<div class="main"><h3>${esc(g.name)}</h3>${g.tagline?`<div class="sub" style="font-style:italic">${esc(g.tagline)}</div>`:""}<div class="sub">${n} member${n===1?"":"s"}${g.schedule?` · ${esc(g.schedule)}`:""}${next?` · Next: ${esc(next.title)}, ${esc(fmtWhen(next))}`:""}</div></div>${V2()?"":`<span class="tag ${g.privacy==="public"?"Beginner":"lv"}">${g.privacy==="public"?"Public":"Private"}</span>`}</button>`};
+  const minePanel=panel("teal",`My Groups · ${mine.length}`,mine.length?`<div class="list">${mine.map(gRow).join("")}</div>`:`<div class="empty"><h3>You're not in a group yet</h3>${V2()?"Create one for your crew, or open an invite link someone sent you.":"Create one for your crew, join a public group below, or open an invite link someone sent you."}</div>`);
   const disc=panel("teal","Discover Public Groups",pub.length?`<div class="list">${pub.map(g=>`<div class="item" style="cursor:default">${gAv(g)}<div class="main"><h3>${esc(g.name)}</h3><div class="sub">${esc(g.about||"")}${g.about?" · ":""}${memberIds(g).length} members</div></div><button class="btn" data-gjoin="${esc(g.id)}" style="min-height:40px">Join</button></div>`).join("")}</div>`:`<div class="empty">No other public groups yet.</div>`);
+  if(V2())return `<div class="stack">${actions}${evs}${minePanel}</div>`;
   const all=Object.keys(S.athletes||{});if(all.length)resolveNames(all);
   const everyone=all.length?panel("gold",`All Athletes · ${all.length}`,boardHTML(all,null)+`<div class="pbody" style="padding-top:8px"><div class="hint">Everyone who shares stats, ranked by workout XP this week. When the week ends, the top 3 earn bonus XP: Gold +300, Silver +200, Bronze +100.</div></div>`):"";
   return `<div class="stack">${groupsNotice()}${actions}${evs}${minePanel}${podiumPanel()}${everyone}${disc}</div>`;
@@ -2765,7 +2844,8 @@ function vizHTML(c){
 function publishCard(){
   clearTimeout(publishCard._t);
   publishCard._t=setTimeout(async()=>{
-    if(!S.db||S.local||!S.uid||!S.lLoaded)return;
+    if(!S.db||S.local||!S.uid||!S.lLoaded||!S.pLoaded||S.deleting)return;
+    if(V2())return publishToGroups();
     const ref=S.db.doc("athletes/"+S.uid);
     try{
       if(!sharing()){if(S._card!=="off"){await ref.delete().catch(()=>{});S._card="off"}return}
@@ -2774,28 +2854,43 @@ function publishCard(){
     }catch(_){}
   },1500);
 }
+/* one small card in each of my groups, written only when it changed */
+async function publishToGroups(){
+  let sent={};try{sent=JSON.parse(localStorage.getItem("cac-cards")||"{}")||{}}catch(_){}
+  const c=sharing()?myCard():null;if(c)c.av={grad:(myAv()||{}).grad||""};
+  let h="off";if(c){let n=5381;for(const ch of JSON.stringify(c))n=(n*33^ch.codePointAt(0))>>>0;h=S.uid.slice(0,6)+n.toString(36)}
+  const now={};
+  for(const g of myGroups()){now[g.id]=sent[g.id];if(sent[g.id]===h)continue;const path=`groups/${g.id}/cards/${S.uid}`;
+    try{await S.db.batch([c?["set",path,{...c,updatedAt:new Date().toISOString()}]:["delete",path]]);now[g.id]=h}catch(_){}}
+  try{localStorage.setItem("cac-cards",JSON.stringify(now))}catch(_){}
+}
 const cardOf=uid=>uid===S.uid&&!S.local?(sharing()?myCard():null):(S.athletes||{})[uid]||null;
 const curWeek=c=>c&&c.week&&c.week.k===wkKey(todayISO())?c.week:{n:0,xp:0,mins:0};
 const ago=iso=>{const d=daysAgo(iso);return d<=0?"today":d===1?"yesterday":d<7?`${d} days ago`:fmtDate(iso,{month:"short",day:"numeric"})};
 
 /* ---------- athlete of the week: last week's top 3 by workout XP earn a bonus ---------- */
 const PODIUM=[["gold","Gold",300,"🥇"],["silver","Silver",200,"🥈"],["bronze","Bronze",100,"🥉"]];
+const POD_MIN=3;   // a group needs 3 people with XP before medals count
 const PODIUM_XP={gold:300,silver:200,bronze:100};
 function lastWkKey(){const [y,m,d]=todayISO().split("-").map(Number);const x=new Date(y,m-1,d-7);return wkKey(`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`)}
 const weekXPOf=(c,k)=>!c?0:c.week&&c.week.k===k?(c.week.xp||0):c.prev&&c.prev.k===k?(c.prev.xp||0):0;
 function podiumCounts(){const o={gold:0,silver:0,bronze:0};Object.values((S.profile&&S.profile.podium)||{}).forEach(m=>{if(m in o)o[m]++});return o}
 /* standard competition ranking: ties share a medal; nobody with 0 XP places */
-function podiumFor(k){
-  const ids=new Set(Object.keys(S.athletes||{}));if(!S.local&&sharing())ids.add(S.uid);
+function podiumFor(k,g){
+  const ids=new Set(g?memberIds(g):Object.keys(S.athletes||{}));if(!S.local&&sharing())ids.add(S.uid);
   const rows=[...ids].map(id=>({id,xp:weekXPOf(cardOf(id),k)})).filter(r=>r.xp>0).sort((a,b)=>b.xp-a.xp);
+  if(g&&rows.length<POD_MIN)return [];
   let place=0;return rows.map((r,i)=>{if(i===0||r.xp<rows[i-1].xp)place=i;return {...r,place}}).filter(r=>r.place<3).map(r=>({...r,medal:PODIUM[r.place][0]}));
 }
 async function checkPodium(){
-  if(S.local||!S.db||!S.uid||!S.ready||!S.lLoaded||!S.athLoaded||S.podChecking)return;
+  if(S.local||!S.db||!S.uid||!S.ready||!S.lLoaded||!S.pLoaded||S.deleting||!(V2()||S.athLoaded)||S.podChecking)return;
   const k=lastWkKey(),done=(S.profile&&S.profile.podium)||{};if(k in done||!sharing())return;
-  if(!Object.keys(S.athletes||{}).length)return;
+  let pods=null;
+  if(V2()){const gs=myGroups().filter(g=>memberIds(g).length>=POD_MIN);if(!gs.length||gs.some(g=>!S.cards[g.id]))return;   // all of them in, so the best finish counts
+    pods=gs.map(g=>podiumFor(k,g)).filter(x=>x.length);if(!pods.length)return}
+  else if(!Object.keys(S.athletes||{}).length)return;
   S.podChecking=true;
-  try{const me=podiumFor(k).find(r=>r.id===S.uid),medal=me?me.medal:"none";
+  try{const me=pods?pods.flat().filter(r=>r.id===S.uid).sort((a,b)=>a.place-b.place)[0]:podiumFor(k).find(r=>r.id===S.uid),medal=me?me.medal:"none";
     await saveProfile({podium:{...done,[k]:medal}});
     if(me){render();podiumSheet(me,k)}publishCard();
   }catch(_){}finally{S.podChecking=false}
@@ -2810,9 +2905,9 @@ function podiumSheet(me,k){
     <div class="pod-bonus">+${P[2]} XP</div></div>`),`<button class="btn go" data-close>Let's go</button>`);
 }
 const podHTML=p=>p&&(p.gold||p.silver||p.bronze)?`<div class="pod-row" title="Athlete of the Week finishes">${PODIUM.map(([k,l,,e])=>`<span><b>${e}</b><span class="num">${p[k]||0}</span><small>${l}</small></span>`).join("")}</div>`:"";
-function podiumPanel(){
-  const k=lastWkKey(),pod=podiumFor(k);if(!pod.length)return "";
-  return panel("gold",`Last week's podium`,`<div class="list board">${pod.map(r=>{const P=PODIUM[r.place];return `<button class="item" data-member="${esc(r.id)}"><span class="pod-ic">${P[3]}</span>
+function podiumPanel(g){
+  const k=lastWkKey(),pod=podiumFor(k,g);if(!pod.length)return "";
+  return panel("gold",`Last week's podium`,`<div class="list board">${pod.map(r=>{const P=PODIUM[r.place];return `<button class="item" data-member="${esc(r.id)}" ${g?`data-gid="${esc(g.id)}"`:""}><span class="pod-ic">${P[3]}</span>
     <div class="main" style="display:flex;align-items:center;gap:10px;min-width:0">${userAv(r.id,"xs round")}<div style="min-width:0"><h3>${esc(nameOf(r.id))}</h3><div class="sub">${P[1]} · +${P[2]} bonus XP</div></div></div>
     <span class="end num"><b>${r.xp.toLocaleString()}</b><small>XP</small></span></button>`}).join("")}</div>`);
 }
@@ -2834,6 +2929,8 @@ function feedHTML(ids,g,n){
 }
 function memberSheet(uid,gid){
   const g=gid&&S.groups.find(x=>x.id===gid),c=uid===S.uid?myCard():cardOf(uid);resolveNames([uid]);
+  const kick=V2()&&g&&uid!==S.uid&&g.ownerId===S.uid&&isMemberId(g,uid)?`<button class="btn ghost" data-g="kick" data-i="${esc(gid)}|${esc(uid)}">Remove from group</button>`:"";
+  if(!c&&kick)return openSheet(panel("teal","Athlete",`<div class="pbody stack" style="text-align:center;justify-items:center">${userAv(uid,"xl",g)}<h2>${esc(nameOf(uid))}</h2><div class="hint">Not sharing stats.</div>${kick}</div>`),"",{type:"member",uid,gid});
   if(!c){toast(uid===S.uid?"Turn on stat sharing in your Athlete stats.":"This member isn't sharing stats yet.");return}
   const w=curWeek(c);
   openSheet(panel("teal",uid===S.uid?"You":"Athlete",`<div class="pbody stack">
@@ -2859,7 +2956,7 @@ function memberSheet(uid,gid){
       <div class="rec"><span>Farthest cardio</span><b class="num">${c.recs.farthest?`${c.recs.farthest[0]} ${esc(c.recs.farthest[1])}`:"—"}</b>${c.recs.farthest?`<i>${esc(c.recs.farthest[2])}</i>`:""}</div>
       <div class="rec"><span>Biggest XP day</span><b class="num">${c.recs.bestDay?`${c.recs.bestDay[1].toLocaleString()} XP`:"—"}</b>${c.recs.bestDay?`<i>${esc(fmtDate(c.recs.bestDay[0]))}</i>`:""}</div>
       <div class="rec"><span>Hardest effort</span><b class="num">${c.recs.maxEff||"—"}</b></div></div></div>`:""}
-    <div><div class="kicker" style="margin-bottom:6px">Recent workouts</div>${feedHTML([uid],g,10)}</div>
+    <div><div class="kicker" style="margin-bottom:6px">Recent workouts</div>${feedHTML([uid],g,10)}</div>${kick}
   </div>`),"",{type:"member",uid,gid});
 }
 
@@ -2871,7 +2968,7 @@ function settingsSheet(){
   const seg=(k,opts)=>`<div class="seg3" role="radiogroup">${opts.map(([v,l])=>`<button type="button" role="radio" data-pref="${k}" data-v="${v}" aria-checked="${PREF[k]===v}">${l}</button>`).join("")}</div>`;
   openSheet(panel("teal","Settings",`<div class="pbody stack" id="setBody">
     <div class="about"><span class="about-logo" data-logodl="1" role="button" tabindex="0" title="Download logo (PNG)" aria-label="Download the logo as a PNG">${logoSVG("")}</span><div style="flex:1"><b>Calisthenics Academy Coach</b><span>Move well. Move often.</span></div><button class="btn ghost" data-logodl="1" style="min-height:38px;padding:0 12px">⬇ PNG</button></div>
-    ${window.CAC_ACCOUNT?(()=>{const a=window.CAC_ACCOUNT();return `<div><div class="kicker" style="margin-bottom:8px">Account</div>${a.email?`<div class="acct-row"><span><b>${esc(a.email)}</b><small>Signed in · progress syncs to your account</small></span><button class="btn ghost" data-signout="1" style="min-height:40px">Sign out</button></div>`:`<div class="acct-row"><span><b>Not signed in</b><small>${a.state==="error"?`Couldn't reach the sign-in service (${esc(a.err).slice(0,80)}). Check your connection and tap Sign in.`:"Progress saves only on this iPhone"}</small></span><button class="btn" data-signin="1" style="min-height:40px">Sign in</button></div>`}${window.CAC_VERSION?`<div class="hint" style="margin-top:6px">App version ${esc(window.CAC_VERSION)}</div>`:""}</div>`})():""}
+    ${window.CAC_ACCOUNT?((acct=>acct+`<div class="row" style="gap:16px"><a class="link" href="privacy.html" target="_blank" rel="noopener">Privacy</a>${window.CAC_ACCOUNT().email&&V2()?`<button class="link" data-delacct="1" style="color:var(--red)">Delete my account</button>`:""}</div>`)((()=>{const a=window.CAC_ACCOUNT();return `<div><div class="kicker" style="margin-bottom:8px">Account</div>${a.email?`<div class="acct-row"><span><b>${esc(a.email)}</b><small>Signed in · progress syncs to your account</small></span><button class="btn ghost" data-signout="1" style="min-height:40px">Sign out</button></div>`:`<div class="acct-row"><span><b>Not signed in</b><small>${a.state==="error"?`Couldn't reach the sign-in service (${esc(a.err).slice(0,80)}). Check your connection and tap Sign in.`:"Progress saves only on this iPhone"}</small></span><button class="btn" data-signin="1" style="min-height:40px">Sign in</button></div>`}${window.CAC_VERSION?`<div class="hint" style="margin-top:6px">App version ${esc(window.CAC_VERSION)}</div>`:""}</div>`})())):""}
     <div><div class="kicker" style="margin-bottom:8px">Theme</div>${seg("theme",[["auto","Auto"],["light","Light"],["dark","Dark"]])}</div>
     <div><div class="kicker" style="margin-bottom:8px">Accent color</div><div class="accents">${Object.entries(ACCENTS).map(([k,a])=>`<button type="button" class="acc" data-pref="accent" data-v="${k}" aria-checked="${PREF.accent===k}" style="background:${a[1]}" aria-label="${a[2]}"><span>${a[2]}</span></button>`).join("")}</div><div class="hint" style="margin-top:6px">Changes buttons, tabs and highlights. Meaning colors (progress, difficulty, branches) stay the same.</div></div>
     <div><div class="kicker" style="margin-bottom:8px">Text size</div>${seg("text",[["s","Small"],["m","Default"],["l","Large"],["xl","Extra large"]])}</div>
@@ -2885,6 +2982,40 @@ function settingsSheet(){
     <button class="btn ghost" data-profedit="1">Edit My Profile</button>
   </div>`));
 }
+/* ---------- delete my account: everything goes, groups I own pass to the longest-standing member ---------- */
+function deleteSheet(){
+  const f=window.CAC_FRESH();
+  openSheet(panel("teal","Delete my account",`<form class="pbody stack" id="delForm" autocomplete="off">
+    <p style="margin:0"><b>This can't be undone.</b> It deletes your training log, XP, badges, custom workouts, profile and sign-in.</p>
+    <div class="hint">You leave your groups, and events you host are deleted. A group you own passes to its longest-standing member, or is deleted if you're the only one.</div>
+    <button type="button" class="btn ghost" data-exportdata="1">Export my data first</button>
+    ${f.password&&!f.fresh?`<label class="f">Your password<input id="delPw" type="password" autocomplete="current-password"></label>`:""}
+    <label class="f">Type DELETE to confirm<input id="delWord" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <div class="hint" id="delMsg" aria-live="polite" style="font-weight:700">${f.password||f.fresh?"":"Google will ask you to sign in once more."}</div>
+  </form>`),`<button class="btn" data-delgo="1" style="background:var(--red);color:#fff">Delete everything</button>`);
+}
+async function wipeMyData(){
+  const db=S.db,uid=S.uid,mine=(await db.collection("groups").where("memberIds","array-contains",uid).get()).docs;
+  for(const d of mine){const g={...d.data(),id:d.id},base="groups/"+g.id,rest=g.memberIds.filter(x=>x!==uid);
+    if(!rest.length){await wipeGroup(g);continue}
+    const ops=[];(await db.collection(base+"/events").get()).docs.forEach(e=>{const v=e.data();if(v.hostId===uid)ops.push(["delete",`${base}/events/${e.id}`]);else if((v.rsvps||{})[uid])ops.push(["patch",`${base}/events/${e.id}`,{["rsvps."+uid]:db.gone}])});
+    while(ops.length)await db.batch(ops.splice(0,10));   // each one makes the rules look the group up, and a batch allows 20 look-ups
+    const out=leaveOps(g.id,uid);if(g.ownerId===uid){const at=x=>String((g.members[x]||{}).at||"~");Object.assign(out[1][2],{ownerId:rest.sort((a,b)=>at(a).localeCompare(at(b)))[0],privacy:"private"})}
+    await db.batch(out)}
+  const me=`data/users/${uid}/profile`;
+  for(const c of ["logs","workouts"])for(;;){const s=await db.collection(me+"/"+c).limit(300).get();if(!s.docs.length)break;await db.batch(s.docs.map(d=>["delete",`${me}/${c}/${d.id}`]))}
+  await db.batch([["delete",me],["delete","people/"+uid],["delete","athletes/"+uid]]);
+}
+async function deleteAccount(t){
+  const msg=x=>{const m=$("#delMsg");if(m)m.textContent=x},f=window.CAC_FRESH();
+  if(($("#delWord")?.value||"").trim().toUpperCase()!=="DELETE")return msg("Type DELETE to confirm.");
+  if(navigator.onLine===false)return msg("Connect to the internet first.");
+  t.disabled=true;
+  try{if(!f.fresh){msg("Confirming it's you…");await window.CAC_REAUTH($("#delPw")?.value||"")}}catch(e){t.disabled=false;return msg(e.message)}
+  S.deleting=true;clearTimeout(publishCard._t);msg("Deleting…");
+  try{await wipeMyData();await window.CAC_DELETE_LOGIN();msg("Your account is deleted.");setTimeout(()=>location.reload(),1500)}
+  catch(e){S.deleting=false;t.disabled=false;msg("It didn't finish, so your account still exists. Check your connection and tap Delete everything again.")}
+}
 function profileSheet(){
   const p=S.profile||{};S.pdraft={nick:p.nick||"",motto:p.motto||"",goal:p.goal||"",city:p.city||"",banner:p.banner||((myAv()||{}).grad)||"teal"};
   openSheet(panel("teal","My Profile",`<form class="pbody stack" id="profForm" autocomplete="off">
@@ -2895,31 +3026,31 @@ function profileSheet(){
     <div class="f">Training goal${chipPick("goal",GOALS,S.pdraft.goal)}</div>
     <label class="f">Home spot (optional)<input id="pCity" maxlength="60" value="${esc(S.pdraft.city)}" placeholder="e.g. Plymouth, MI"></label>
     <div class="f">Profile banner<div class="av-grid">${AV_KEYS.map(k=>`<button type="button" class="av-opt" data-pick="banner" data-v="${k}" aria-pressed="${S.pdraft.banner===k}" aria-label="${k}"><span class="g-av" style="background:${AV_GRADS[k][0]}"></span></button>`).join("")}</div></div>
-    <div class="hint">${sharing()?"Everyone using the app sees your name, motto, goal, banner and home spot.":"Stat sharing is off, so only you see this."}</div>
+    <div class="hint">${sharing()?(V2()?"People in your groups see your name, motto, goal, banner and home spot.":"Everyone using the app sees your name, motto, goal, banner and home spot."):"Stat sharing is off, so only you see this."}</div>
   </form>`),`<button class="btn go" data-profsave="1">Save Profile</button>`);
 }
 async function saveProfileEdits(){
   const d=S.pdraft;const body={nick:($("#pNick")?.value||"").trim(),motto:($("#pMotto")?.value||"").trim(),city:($("#pCity")?.value||"").trim(),goal:d.goal||"",banner:d.banner||"teal"};
-  try{await saveProfile(body);closeSheet();toast("Profile saved.");render();drawBadge();publishCard()}catch(_){toast("Couldn't save your profile. Try again.")}
+  try{await saveProfile(body);closeSheet();toast("Profile saved.");render();drawBadge();publishCard();syncMyGroups()}catch(_){toast("Couldn't save your profile. Try again.")}
 }
 
 function groupSheet(gid,keep){
   const g=S.groups.find(x=>x.id===gid);if(!g){if(!keep)toast("That group no longer exists.");return closeSheet()}
-  const mem=isMember(g),ids=memberIds(g);resolveNames(ids).then(ok=>{if(ok&&S.sheetCtx&&S.sheetCtx.gid===gid&&S.sheetCtx.type==="group")refreshSheet()});
+  const mem=isMember(g),ids=memberIds(g),v2=V2();if(mem)loadCards(gid);resolveNames(ids).then(ok=>{if(ok&&S.sheetCtx&&S.sheetCtx.gid===gid&&S.sheetCtx.type==="group")refreshSheet()});
   if(!mem&&g.privacy!=="public"){closeSheet();return toast("This group is private. Ask for an invite link.")}
   const evs=S.events[gid]||[],now=Date.now()-3*3600e3,up=evs.filter(e=>evDate(e).getTime()>=now),past=evs.filter(e=>evDate(e).getTime()<now).reverse();
-  openSheet(panel("teal",g.privacy==="public"?"Public Group":"Private Group",`<div class="pbody stack">
+  openSheet(panel("teal",v2?"Group":g.privacy==="public"?"Public Group":"Private Group",`<div class="pbody stack">
       <div class="g-banner" style="background:${bannerOf(g.cover||g.grad||hashKey(g.id,AV_KEYS))}">${gAv(g,"big")}</div>
       <div class="prof-id"><h2>${esc(g.name)}</h2>${g.tagline?`<div class="motto">${esc(g.tagline)}</div>`:""}
-        <div class="prof-chips"><span class="pchip">${g.privacy==="public"?"🌐 Public":"🔒 Private"}</span>${g.level&&g.level!=="All levels"?`<span class="pchip">${esc(g.level)}</span>`:`<span class="pchip">All levels</span>`}${g.schedule?`<span class="pchip">🗓 ${esc(g.schedule)}</span>`:""}${g.spot?`<a class="pchip" href="${mapLink(g.spot)}" target="_blank" rel="noopener">📍 ${esc(g.spot)}</a>`:""}</div>
+        <div class="prof-chips">${v2?"":`<span class="pchip">${g.privacy==="public"?"🌐 Public":"🔒 Private"}</span>`}${g.level&&g.level!=="All levels"?`<span class="pchip">${esc(g.level)}</span>`:`<span class="pchip">All levels</span>`}${g.schedule?`<span class="pchip">🗓 ${esc(g.schedule)}</span>`:""}${g.spot?`<a class="pchip" href="${mapLink(g.spot)}" target="_blank" rel="noopener">📍 ${esc(g.spot)}</a>`:""}</div>
         ${g.about?`<p style="margin:8px 0 0">${esc(g.about)}</p>`:""}
         ${g.rules?`<details class="g-rules"><summary>Group rules</summary><p style="margin:6px 0 0;white-space:pre-wrap">${esc(g.rules)}</p></details>`:""}</div>
       <div><div class="kicker" style="margin-bottom:8px">Members · ${ids.length}</div><div class="row">${ids.slice(0,40).map(id=>`<button class="mchip" data-member="${esc(id)}" data-gid="${esc(gid)}">${userAv(id,"xs round",g)}${esc(nameOf(id))}${g.ownerId===id?" · Owner":""}</button>`).join("")}</div></div>
       ${mem?`<div class="invite"><div class="kicker">Invite link</div><div class="inv-link" id="invLink">${esc(inviteLink(g))}</div>
         <div class="row"><button class="btn" data-g="copy" data-i="${esc(gid)}">Copy Invite Link</button><span class="hint">Code: <b class="num" style="letter-spacing:.08em">${esc(g.code)}</b></span></div>
-        <div class="hint">${g.privacy==="public"?"Anyone can find this group in Discover.":"Only people with the link or code can find and join this group."} Friends need access to this app to join.</div></div>`:""}
+        <div class="hint">${g.privacy==="public"?"Anyone can find this group in Discover.":"Only people with this link or code can join."}${v2?"":" Friends need access to this app to join."}</div></div>`:""}
     </div>`)+
-    (mem?panel("gold","This Week · Leaderboard",boardHTML(ids,g))+panel("green","Group Activity",feedHTML(ids,g,15)):"")+
+    (mem?panel("gold","This Week · Leaderboard",boardHTML(ids,g)+(v2?`<div class="pbody" style="padding-top:8px"><div class="hint">Ranked by workout XP. When ${POD_MIN} or more people train in a week, the top 3 earn bonus XP: Gold +300, Silver +200, Bronze +100.</div></div>`:""))+(v2?podiumPanel(g):"")+panel("green","Group Activity",feedHTML(ids,g,15)):"")+
     (mem?panel("teal",`Events · ${up.length} upcoming`,`${up.length?`<div class="list">${up.map(e=>evRow(e,false)).join("")}</div>`:`<div class="empty">No upcoming events. Host one to get the group training together.</div>`}
       ${past.length?`<details class="past"><summary>Past events · ${past.length}</summary><div class="list">${past.slice(0,20).map(e=>evRow(e,false)).join("")}</div></details>`:""}`):"")+
     (mem?`<div class="row" style="margin-top:4px">${canManage(g)?`<button class="btn ghost" data-g="settings" data-i="${esc(gid)}">Group Settings</button>`:""}${g.ownerId!==S.uid?`<button class="btn ghost" data-g="leave" data-i="${esc(gid)}">Leave Group</button>`:""}</div>`:""),
@@ -2959,9 +3090,9 @@ function groupForm(gid){
     <div class="f">Skill level${chipPick("glevel",LEVELS,S.gdraft.level)}</div>
     <div class="row" style="align-items:flex-end"><label class="f" style="flex:1;min-width:9rem">Usual schedule<input id="gSched" maxlength="60" value="${esc(g?g.schedule||"":"")}" placeholder="e.g. Saturdays 9 AM"></label><label class="f" style="flex:1;min-width:9rem">Home spot<input id="gSpot" maxlength="80" value="${esc(g?g.spot||"":"")}" placeholder="e.g. Hines Park"></label></div>
     <label class="f">Group rules (optional)<textarea id="gRules" rows="2" maxlength="400" placeholder="e.g. Show up, cheer loud, wipe the bars">${esc(g?g.rules||"":"")}</textarea></label>
-    <div class="f">Privacy<div class="priv">
+    ${V2()?"":`<div class="f">Privacy<div class="priv">
       <button type="button" class="priv-opt" data-priv="public" aria-pressed="${S.gdraft.privacy==="public"}"><b>Public</b><span>Anyone using the app can find and join it.</span></button>
-      <button type="button" class="priv-opt" data-priv="private" aria-pressed="${S.gdraft.privacy==="private"}"><b>Private</b><span>Hidden from Discover. Join only with the invite link or code.</span></button></div></div>
+      <button type="button" class="priv-opt" data-priv="private" aria-pressed="${S.gdraft.privacy==="private"}"><b>Private</b><span>Hidden from Discover. Join only with the invite link or code.</span></button></div></div>`}
     ${g?`<button type="button" class="btn ghost" data-g="newcode" data-i="${esc(gid)}">Reset Invite Link</button><div class="hint">Resetting stops the old link from working.</div>`:""}
     ${g&&canManage(g)?(S.gDel===gid?`<div class="row"><span style="font-weight:700">Delete this group and its events?</span><button type="button" class="btn" style="background:var(--g-orange)" data-g="gdelyes" data-i="${esc(gid)}">Delete</button><button type="button" class="btn ghost" data-g="gdelno" data-i="${esc(gid)}">Keep</button></div>`:`<button type="button" class="btn ghost" data-g="gdel" data-i="${esc(gid)}" style="align-self:flex-start">Delete Group</button>`):""}
   </form>`),`<button class="btn go" data-g="gsave">${g?"Save Changes":"Create Group"}</button>`);
@@ -2995,18 +3126,26 @@ async function groupAction2(a,t,id){
   if(a==="code"){openSheet(panel("teal","Join with Code",`<div class="pbody stack"><label class="f">Invite code<input id="jCode" maxlength="40" placeholder="8-letter code or full invite link" autocomplete="off" autocapitalize="off"></label><div class="hint">Find the code in the group's invite link, after #join-.</div></div>`),`<button class="btn go" data-g="codego">Find Group</button>`);setTimeout(()=>$("#jCode")?.focus(),100);return}
   if(a==="codego"){const v=($("#jCode")?.value||"").trim().toLowerCase();const m=v.match(/join-([a-z0-9]+)/);return joinPrompt(m?m[1]:v)}
   if(a==="copy"){const g=S.groups.find(x=>x.id===id);if(!g)return;try{await navigator.clipboard.writeText(inviteLink(g));toast("Invite link copied.")}catch(_){const el=$("#invLink");if(el){const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r)}toast("Copy blocked. The link is selected; copy it from there.")}return}
-  if(a==="leave"){if(S.leaveAsk!==id){S.leaveAsk=id;t.textContent="Tap again to leave";setTimeout(()=>{if(S.leaveAsk===id)S.leaveAsk=null},4000);return}S.leaveAsk=null;try{await S.db.doc("groups/"+id).update({members:{[S.uid]:null}});closeSheet();toast("You left the group.")}catch(_){toast("Couldn't leave. Try again.")}return}
+  if(a==="leave"){if(S.leaveAsk!==id){S.leaveAsk=id;t.textContent="Tap again to leave";setTimeout(()=>{if(S.leaveAsk===id)S.leaveAsk=null},4000);return}S.leaveAsk=null;try{if(V2())await S.db.batch(leaveOps(id,S.uid));else await S.db.doc("groups/"+id).update({members:{[S.uid]:null}});closeSheet();toast("You left the group.")}catch(_){toast("Couldn't leave. Try again.")}return}
+  if(a==="kick"){if(S.kickAsk!==id){S.kickAsk=id;t.textContent="Tap again to remove";setTimeout(()=>{if(S.kickAsk===id)S.kickAsk=null},4000);return}S.kickAsk=null;
+    const [gid,uid]=id.split("|"),g=S.groups.find(x=>x.id===gid),code=genCode();if(!g)return;const [card,out]=leaveOps(gid,uid);
+    /* they know the invite code, so it changes too */
+    try{await S.db.batch([card,["patch",out[1],{...out[2],code,privacy:"private",v:2}],["set","invites/"+code,invitePreview(g)],...(g.v?[["delete","invites/"+g.code]]:[])]);delete (S.cards[gid]||{})[uid];toast("Removed. The invite link was reset.");closeSheet();groupSheet(gid)}catch(_){toast("Couldn't remove them. Try again.")}return}
   if(a==="host")return eventForm(id,null);
   if(a==="gdel"){S.gDel=id;return groupForm(id)}
   if(a==="gdelno"){S.gDel=null;return groupForm(id)}
-  if(a==="gdelyes"){try{await S.db.doc("groups/"+id).delete();S.gDel=null;closeSheet();toast("Group deleted.")}catch(_){toast("Couldn't delete the group.")}return}
-  if(a==="newcode"){try{const old=(S.groups.find(x=>x.id===id)||{}).code;await S.db.doc("groups/"+id).update({code:genCode()});toast("New invite link ready. The old one no longer works.");closeSheet();if(await waitFor(()=>{const g=S.groups.find(x=>x.id===id);return g&&g.code!==old}))groupSheet(id)}catch(_){toast("Couldn't reset the link.")}return}
+  if(a==="gdelyes"){try{if(V2())await wipeGroup(S.groups.find(x=>x.id===id));else await S.db.doc("groups/"+id).delete();S.gDel=null;closeSheet();toast("Group deleted.")}catch(_){toast("Couldn't delete the group.")}return}
+  if(a==="newcode"){try{const old=(S.groups.find(x=>x.id===id)||{}).code;if(V2()){const g=S.groups.find(x=>x.id===id),code=genCode();await S.db.batch([["patch","groups/"+id,{code,privacy:"private",v:2}],["set","invites/"+code,invitePreview(g)],...(g.v?[["delete","invites/"+g.code]]:[])])}else await S.db.doc("groups/"+id).update({code:genCode()});toast("New invite link ready. The old one no longer works.");closeSheet();if(await waitFor(()=>{const g=S.groups.find(x=>x.id===id);return g&&g.code!==old}))groupSheet(id)}catch(_){toast("Couldn't reset the link.")}return}
   if(a==="gsave"){
-    const name=($("#gName")?.value||"").trim(),about=($("#gAbout")?.value||"").trim(),privacy=S.gdraft.privacy,icon=S.gdraft.icon||"letter",grad=S.gdraft.grad||"",gav=(()=>{const v={kind:"text",icon:"letter",...pickAv(S.gdraft)};if(!v.img)v.img=null;return v})(),
+    const name=($("#gName")?.value||"").trim(),about=($("#gAbout")?.value||"").trim(),privacy=V2()?"private":S.gdraft.privacy,icon=S.gdraft.icon||"letter",grad=S.gdraft.grad||"",gav=(()=>{const v={kind:"text",icon:"letter",...pickAv(S.gdraft)};if(!v.img)v.img=null;return v})(),
       extra={cover:S.gdraft.cover||"",tagline:($("#gTag")?.value||"").trim(),level:S.gdraft.level||"All levels",schedule:($("#gSched")?.value||"").trim(),spot:($("#gSpot")?.value||"").trim(),rules:($("#gRules")?.value||"").trim()};
     if(!name)return toast("Give the group a name.");
     try{
-      if(S.gdraft.id){const gid=S.gdraft.id;await S.db.doc("groups/"+gid).update({name,about,privacy,icon,grad,av:gav,...extra});toast("Group saved.");closeSheet();if(await waitFor(()=>{const g=S.groups.find(x=>x.id===gid);return g&&g.name===name&&g.privacy===privacy}))groupSheet(gid)}
+      if(V2()&&S.gdraft.id){const g0=S.groups.find(x=>x.id===S.gdraft.id),body={name,about,privacy,icon,grad,av:pickAv(gav),...extra,v:2};
+        await S.db.batch([["patch","groups/"+g0.id,body],["set","invites/"+g0.code,invitePreview({...g0,...body})]]);toast("Group saved.");closeSheet();if(await waitFor(()=>{const g=S.groups.find(x=>x.id===g0.id);return g&&g.name===name}))groupSheet(g0.id)}
+      else if(V2()){const id=slugify(name).slice(0,40)+"-"+genCode(),code=genCode(),g={name,about,privacy,icon,grad,av:pickAv(gav),...extra,code,ownerId:S.uid,createdAt:new Date().toISOString(),v:2,members:{[S.uid]:myEntry("owner")},memberIds:[S.uid]};
+        await S.db.batch([["set","groups/"+id,g],["set","invites/"+code,invitePreview({...g,id})]]);toast("Group created. Share the invite link to bring people in.");S.tab="groups";closeSheet();render();if(await waitFor(()=>S.groups.find(x=>x.id===id)))groupSheet(id)}
+      else if(S.gdraft.id){const gid=S.gdraft.id;await S.db.doc("groups/"+gid).update({name,about,privacy,icon,grad,av:gav,...extra});toast("Group saved.");closeSheet();if(await waitFor(()=>{const g=S.groups.find(x=>x.id===gid);return g&&g.name===name&&g.privacy===privacy}))groupSheet(gid)}
       else{const gid=slugify(name).slice(0,40)+"-"+genCode().slice(0,4);await S.db.collection("groups").doc(gid).set({name,about,privacy,icon,grad,av:gav,...extra,code:genCode(),ownerId:S.uid,createdAt:new Date().toISOString(),members:{[S.uid]:{at:new Date().toISOString(),role:"owner",...(myAv()?{av:myAv()}:{})}}});toast("Group created. Share the invite link to bring people in.");S.tab="groups";closeSheet();render();if(await waitFor(()=>S.groups.find(x=>x.id===gid)))groupSheet(gid)}
     }catch(_){toast("Couldn't save the group. You may not have permission to create groups here.")}return}
   if(a==="addw"){const v=($("#eWPick")?.value||"").trim();const w=S.workouts.find(x=>x.name.toLowerCase()===v.toLowerCase());if(!w)return toast("Pick a workout from the list.");
@@ -3025,18 +3164,22 @@ async function groupAction2(a,t,id){
   if(a==="evdelno"){const [gid,eid]=id.split("|");S.evDel=null;return eventSheet(gid,eid)}
   if(a==="evdelyes"){const [gid,eid]=id.split("|");try{await S.db.doc("groups/"+gid).collection("events").doc(eid).delete();S.evDel=null;toast("Event deleted.");groupSheet(gid)}catch(_){toast("Couldn't delete the event.")}return}
 }
-function joinPrompt(code){
+async function joinPrompt(code){
   code=String(code||"").trim().toLowerCase();if(!code)return toast("Enter an invite code.");
-  const g=S.groups.find(x=>x.code===code);
+  if(STANDALONE&&S.local)return openSheet(panel("teal","You're Invited",`<div class="pbody stack" style="text-align:center"><h2>Join your friend's group</h2><div class="hint">Groups need an account. Sign in and the invite opens again. Your progress comes with you.</div></div>`),window.CAC_SIGNIN?`<button class="btn go" data-signin="1">Sign in</button>`:"");
+  let g=S.groups.find(x=>x.code===code);
+  if(!g&&V2()&&/^[a-z0-9]{8,20}$/.test(code)){
+    try{const s=await S.db.doc("invites/"+code).get();if(s.exists){const i=asObj(cleanDeep(s.data()));g=S.groups.find(x=>x.id===i.gid)||{id:asStr(i.gid),name:asStr(i.name),about:asStr(i.about),icon:i.icon,grad:i.grad,av:asObj(i.av)};S.invite=g}}
+    catch(e){if(!e||e.code!=="permission-denied")return toast("Couldn't check that invite. Check your connection and try again.")}}
   if(!g){openSheet(panel("teal","Invite",`<div class="empty"><h3>Invite not found</h3>This link may have been reset by the group owner. Ask them for a new one.</div>`));return}
   if(isMember(g))return groupSheet(g.id);
-  openSheet(panel("teal","You're Invited",`<div class="pbody stack" style="text-align:center;align-items:center">${gAv(g,"big")}<h2>${esc(g.name)}</h2>${g.about?`<p style="margin:0">${esc(g.about)}</p>`:""}<div class="hint">${memberIds(g).length} members · ${g.privacy==="public"?"Public":"Private"} group</div></div>`),`<button class="btn go" data-gjoin="${esc(g.id)}" data-code="${esc(code)}">Join Group</button>`);
+  openSheet(panel("teal","You're Invited",`<div class="pbody stack" style="text-align:center;align-items:center">${gAv(g,"big")}<h2>${esc(g.name)}</h2>${g.about?`<p style="margin:0">${esc(g.about)}</p>`:""}<div class="hint">${V2()?"People in the group will see your name, photo and, if you share them, your stats.":`${memberIds(g).length} members · ${g.privacy==="public"?"Public":"Private"} group`}</div></div>`),`<button class="btn go" data-gjoin="${esc(g.id)}" data-code="${esc(code)}">Join Group</button>`);
 }
-async function joinGroup(gid){
-  const g=S.groups.find(x=>x.id===gid);if(!g)return;
+async function joinGroup(gid,code){
+  const g=S.groups.find(x=>x.id===gid)||(S.invite&&S.invite.id===gid?S.invite:null);if(!g)return;
   if(S.local){closeSheet();S.tab="groups";render();return toast("Joining needs an invite from the app owner. See the note at the top of Groups.")}
-  try{await S.db.doc("groups/"+gid).update({members:{[S.uid]:{at:new Date().toISOString(),role:"member",...(myAv()?{av:myAv()}:{})}}});toast(`Welcome to ${g.name}!`);try{history.replaceState(null,"",location.pathname+location.search)}catch(_){}closeSheet();S.tab="groups";render();if(await waitFor(()=>isMember(S.groups.find(x=>x.id===gid))))groupSheet(gid)}
-  catch(_){toast("Couldn't join. You may need edit access to this app to join groups.")}
+  try{if(V2())await S.db.batch([["patch","groups/"+gid,{["members."+S.uid]:myEntry("member",code),memberIds:S.db.plus(S.uid)}]]);else await S.db.doc("groups/"+gid).update({members:{[S.uid]:{at:new Date().toISOString(),role:"member",...(myAv()?{av:myAv()}:{})}}});toast(`Welcome to ${g.name}!`);try{history.replaceState(null,"",location.pathname+location.search)}catch(_){}closeSheet();S.tab="groups";render();if(await waitFor(()=>isMember(S.groups.find(x=>x.id===gid))))groupSheet(gid)}
+  catch(_){toast(V2()?"Couldn't join. The invite may have been reset, or the group is full (50 people).":"Couldn't join. You may need edit access to this app to join groups.")}
 }
 function checkInviteHash(){const m=(location.hash||"").match(/^#join-([a-z0-9]{4,20})$/i);if(m&&S.groups&&S.ready&&S.uid){const c=m[1].toLowerCase();if(S.lastInvite===c)return;S.lastInvite=c;S.tab="groups";render();joinPrompt(c)}}
 document.addEventListener("input",e=>{if(e.target&&e.target.id==="gName"&&S.gdraft){const pv=$("#avPrev-g");if(pv&&pv.firstElementChild)pv.firstElementChild.outerHTML=avHTML(S.gdraft,e.target.value||"Group","xl",S.gdraft.seed)}});
@@ -3625,6 +3768,8 @@ document.addEventListener("click",async e=>{
   if(t.dataset.invite){return inviteSheet()}
   if(t.dataset.ginv){const g=S.groups.find(x=>x.id===t.dataset.ginv);if(g)return shareInvite(g);return}
   if(t.dataset.appshare){return shareInvite(null)}
+  if(t.dataset.delacct)return deleteSheet();
+  if(t.dataset.delgo)return deleteAccount(t);
   if(t.dataset.signout){return window.CAC_SIGNOUT&&window.CAC_SIGNOUT()}
   if(t.dataset.signin){return window.CAC_SIGNIN&&window.CAC_SIGNIN()}
   if(t.dataset.importdata){return pickImport()}
@@ -3697,7 +3842,7 @@ document.addEventListener("click",async e=>{
   if(t.dataset.g)return groupAction(t.dataset.g,t);
   if(t.dataset.group)return groupSheet(t.dataset.group);
   if(t.dataset.event){const [gid,eid]=t.dataset.event.split("|");S.evDel=null;return eventSheet(gid,eid)}
-  if(t.dataset.gjoin)return joinGroup(t.dataset.gjoin);
+  if(t.dataset.gjoin)return joinGroup(t.dataset.gjoin,t.dataset.code);
   if(t.dataset.priv){S.gdraft.privacy=t.dataset.priv;document.querySelectorAll("[data-priv]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.priv===S.gdraft.privacy));return}
   if(t.dataset.rsvp){const [gid,eid,v]=t.dataset.rsvp.split("|");document.querySelectorAll("[data-rsvp]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.rsvp.endsWith("|"+v)));try{await S.db.doc("groups/"+gid).collection("events").doc(eid).update({rsvps:{[S.uid]:v}})}catch(_){toast("Couldn't save your RSVP.")}return}
   if(t.dataset.badge)return badgeSheet(t.dataset.badge);
@@ -3781,15 +3926,22 @@ let SEED={movements:[],workouts:[]};try{SEED=JSON.parse(document.getElementById(
   let pending=5;const settle=()=>{if(--pending<=0&&!S.ready){S.ready=true}render()};
   setTimeout(()=>{if(!S.ready){S.ready=true;render()}},4000);
   const onErr=()=>toast("Live updates paused. Your library is still here; reopen the page to reconnect.");
-  if(db){
+  if(V2()){
+    /* the library ships in the app, so nothing is read for it; groups are only the ones I'm in */
+    settle();settle();
+    upgradeOldGroups().finally(()=>db.collection("groups").where("memberIds","array-contains",uid).limit(20).onSnapshot(s=>{
+      S.groups=s.docs.map(d=>cleanGroup(d.id,d.data()));S.groups.forEach(g=>memberIds(g).forEach(id=>{if(g.members[id].name)S.names[id]=g.members[id].name}));
+      const has=new Set(S.groups.map(g=>g.id));Object.keys(S.cards).forEach(k=>{if(!has.has(k)){delete S.cards[k];delete S.cardsAt[k]}});S.athletes=Object.assign({},...Object.values(S.cards));
+      syncEventSubs();settle();syncMyGroups();setTimeout(checkInviteHash,300)},()=>{S.groups=[];settle();setTimeout(checkInviteHash,300)}));
+  }else if(db){
     /* the shared database wins when it has data; an empty or unreachable one leaves the bundled library in place */
     db.collection("movements").onSnapshot(s=>{if(s.docs.length)S.movements=byOrder(s.docs.map(d=>({id:d.id,...d.data()})));settle()},()=>{settle()});
     db.collection("workouts").onSnapshot(s=>{if(s.docs.length){S.library=byOrder(s.docs.map(d=>({id:d.id,...d.data()})));mergeWorkouts()}settle()},()=>{settle()});
     db.collection("groups").onSnapshot(s=>{S.groups=s.docs.map(d=>({id:d.id,...d.data()}));syncEventSubs();settle();setTimeout(checkInviteHash,300)},()=>{S.groups=[];settle()});
     db.collection("athletes").onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());S.athletes=m;if(!S.athLoaded){S.athLoaded=true;setTimeout(checkPodium,2500)}if(S.tab==="groups"||S.sheetCtx)render();if(S.sheetCtx&&["group","member"].includes(S.sheetCtx.type))refreshSheet()},()=>{});
-  }else{settle();settle();S.groups=[];settle()}
+  }else{settle();settle();S.groups=[];settle();if(STANDALONE)setTimeout(checkInviteHash,900)}
   myWRef().onSnapshot(s=>{S.custom=s.docs.map(d=>({id:d.id,...d.data()})).sort(sort);mergeWorkouts();render()},onErr);
-  profileRef().onSnapshot(s=>{S.profile=s.exists?{...s.data()}:{};S.plan=S.profile.plan||null;settle()},onErr);
+  profileRef().onSnapshot(s=>{S.profile=s.exists?{...s.data()}:{};S.plan=S.profile.plan||null;S.pLoaded=true;settle();syncMyGroups()},onErr);
   logsRef().orderBy("date","desc").limit(1000).onSnapshot(s=>{
     const before=S.wLoaded&&S.lLoaded?new Set(UNL):null;
     S.logs=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.date.localeCompare(a.date)||String(b.createdAt).localeCompare(String(a.createdAt)));

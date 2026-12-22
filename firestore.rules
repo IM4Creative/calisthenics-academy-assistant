@@ -2,24 +2,114 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function me(uid) { return signedIn() && request.auth.uid == uid; }
+    function uid() { return request.auth.uid; }
+    function me(id) { return signedIn() && uid() == id; }
 
     // your profile, training log and custom workouts: only you
-    match /data/users/{uid}/{rest=**} { allow read, write: if me(uid); }
+    match /data/users/{id}/{rest=**} { allow read, write: if me(id); }
 
-    // names and athlete cards: every signed-in athlete can see them, only you can change yours
-    match /people/{uid}   { allow read: if signedIn(); allow write: if me(uid); }
-    match /athletes/{uid} { allow read: if signedIn(); allow write: if me(uid); }
+    // old shared lists (names + emails, everyone's stats). Nothing is written here any more:
+    // the app deletes your own entry the next time you sign in.
+    match /people/{id}   { allow get, delete: if me(id); }
+    match /athletes/{id} { allow get, delete: if me(id); }
 
-    // groups: any signed-in athlete can create and join; only the creator can delete
-    match /groups/{gid} {
-      allow read, create, update: if signedIn();
-      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
-      match /events/{eid} { allow read, write: if signedIn(); }
+    // ---------- groups: only members can see one, and you get in with its invite code ----------
+    function groupPath(gid) { return /databases/$(database)/documents/groups/$(gid); }
+    function group(gid) { return get(groupPath(gid)).data; }
+    function inGroup(g) { return uid() in g.get('memberIds', []); }
+    function text(d, k, n) { return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= n); }
+    function photoOK(d) { return !('av' in d) || d.av == null || (d.av is map && text(d.av, 'img', 16000)); }
+    function groupOK(g) {
+      return g.name is string && g.name.size() > 0 && g.name.size() <= 60
+        && g.privacy == 'private'
+        && g.code is string && g.code.matches('^[a-z0-9]{8,20}$')
+        && text(g, 'about', 280) && text(g, 'tagline', 70) && text(g, 'level', 30) && text(g, 'schedule', 60)
+        && text(g, 'spot', 80) && text(g, 'rules', 400) && text(g, 'icon', 30) && text(g, 'grad', 30) && text(g, 'cover', 30)
+        && photoOK(g) && g.memberIds is list && g.memberIds.size() <= 50 && g.members is map;
+    }
+    function entryOK(m, role) {
+      return m.keys().hasOnly(['at', 'role', 'name', 'av', 'code']) && m.role == role
+        && text(m, 'at', 40) && text(m, 'name', 60) && text(m, 'code', 20) && photoOK(m);
+    }
+    // the fields of a group that change, and the member entries that change
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function membersChanged() { return request.resource.data.members.diff(resource.data.members); }
+    function onlyMyEntry() { return membersChanged().affectedKeys().hasOnly([uid()]); }
+
+    function joining() {
+      return !inGroup(resource.data) && changed().hasOnly(['members', 'memberIds']) && onlyMyEntry()
+        && request.resource.data.memberIds == resource.data.memberIds.concat([uid()])
+        && request.resource.data.memberIds.size() <= 50
+        && entryOK(request.resource.data.members[uid()], 'member')
+        && request.resource.data.members[uid()].code == resource.data.code;
+    }
+    function leaving() {
+      return inGroup(resource.data) && resource.data.ownerId != uid()
+        && changed().hasOnly(['members', 'memberIds']) && onlyMyEntry()
+        && !(uid() in request.resource.data.members)
+        && request.resource.data.memberIds == resource.data.memberIds.removeAll([uid()]);
+    }
+    function editingMyself() {
+      return inGroup(resource.data) && changed().hasOnly(['members']) && onlyMyEntry()
+        && uid() in request.resource.data.members
+        && entryOK(request.resource.data.members[uid()], resource.data.members[uid()].role);
+    }
+    // the owner changes the settings, removes people, or hands the group on. They can't add anyone.
+    function owning() {
+      return resource.data.ownerId == uid() && groupOK(request.resource.data)
+        && request.resource.data.get('createdAt', '') == resource.data.get('createdAt', '')
+        && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()).size() == 0
+        && request.resource.data.ownerId in request.resource.data.memberIds
+        && membersChanged().addedKeys().size() == 0
+        && membersChanged().changedKeys().hasOnly([uid()]);
     }
 
-    // the workout library ships inside the app; these stay read-only
-    match /workouts/{id}  { allow read: if signedIn(); }
-    match /movements/{id} { allow read: if signedIn(); }
+    match /groups/{gid} {
+      allow read: if signedIn() && inGroup(resource.data);
+      allow create: if signedIn() && groupOK(request.resource.data) && request.resource.data.ownerId == uid()
+        && request.resource.data.memberIds == [uid()] && request.resource.data.members.keys().hasOnly([uid()])
+        && entryOK(request.resource.data.members[uid()], 'owner');
+      allow update: if signedIn() && (joining() || leaving() || editingMyself() || owning());
+      allow delete: if signedIn() && resource.data.ownerId == uid();
+
+      // the stats card a member shares with this group
+      match /cards/{id} {
+        allow read: if signedIn() && inGroup(group(gid));
+        allow create, update: if me(id) && inGroup(group(gid)) && request.resource.data.keys().size() <= 50;
+        allow delete: if me(id) || (signedIn() && group(gid).ownerId == uid());
+      }
+
+      match /events/{eid} {
+        function runs() { return resource.data.hostId == uid() || group(gid).ownerId == uid(); }
+        function eventOK(e) {
+          return e.title is string && e.title.size() > 0 && e.title.size() <= 80 && text(e, 'startsAt', 40)
+            && text(e, 'location', 120) && text(e, 'details', 1000) && e.workouts is list && e.workouts.size() <= 20;
+        }
+        function myReply() {
+          return changed().hasOnly(['rsvps'])
+            && request.resource.data.rsvps.diff(resource.data.rsvps).affectedKeys().hasOnly([uid()])
+            && (!(uid() in request.resource.data.rsvps) || request.resource.data.rsvps[uid()] in ['going', 'maybe', 'no']);
+        }
+        allow read: if signedIn() && inGroup(group(gid));
+        allow create: if signedIn() && inGroup(group(gid)) && eventOK(request.resource.data)
+          && request.resource.data.hostId == uid() && request.resource.data.rsvps.keys().hasOnly([uid()]);
+        allow update: if signedIn() && inGroup(group(gid))
+          && (myReply() || (runs() && eventOK(request.resource.data) && !changed().hasAny(['hostId', 'rsvps', 'createdAt'])));
+        allow delete: if signedIn() && inGroup(group(gid)) && runs();
+      }
+    }
+
+    // what an invite link shows before you join. You need the exact code: nobody can list these.
+    match /invites/{code} {
+      function mine(gid) { return getAfter(groupPath(gid)).data.ownerId == uid() && getAfter(groupPath(gid)).data.code == code; }
+      function inviteOK(i) {
+        return i.keys().hasOnly(['gid', 'name', 'about', 'icon', 'grad', 'av']) && i.gid is string
+          && text(i, 'name', 60) && text(i, 'about', 280) && text(i, 'icon', 30) && text(i, 'grad', 30) && photoOK(i);
+      }
+      allow get: if signedIn();
+      allow create: if signedIn() && inviteOK(request.resource.data) && mine(request.resource.data.gid);
+      allow update: if signedIn() && inviteOK(request.resource.data) && request.resource.data.gid == resource.data.gid && mine(resource.data.gid);
+      allow delete: if signedIn() && group(resource.data.gid).ownerId == uid();
+    }
   }
 }

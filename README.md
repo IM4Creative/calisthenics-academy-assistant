@@ -37,6 +37,17 @@ on the phone; Groups (inside the You tab) shows a Sign in button.
    Commit that file (edit it right on GitHub). These values are meant to be public; the rules protect the data.
 
 The first time you sign in on a phone, anything you already saved on that phone moves into your account.
+### Who can see what
+- **Groups are invite only.** `invites/<code>` holds the preview an invite link shows; joining needs the exact code. 50 people a group at most.
+- **Stats cards** live inside each group (`groups/<id>/cards`), so only its members can read them. There is no app-wide board.
+- **Nothing shared holds an email.** The old `people` and `athletes` lists are no longer written; each person's entry is removed when they next open the app.
+- One open reads about 5 records, plus one for each workout that person has logged. The free plan allows 50,000 reads a day.
+- Everything other people send goes through `cleanCard`, `cleanGroup` or `cleanEvent` before it is drawn. Keep it that way.
+- `privacy.html` says all this to users. Change it when the data changes.
+
+**Changing the rules and the app together:** publish the app first, open it once while signed in (that upgrades old groups),
+then publish the rules, then open it once more.
+
 Forgot your password? Tap **Forgot password?** on the sign-in screen for a reset email.
 
 ## The coach

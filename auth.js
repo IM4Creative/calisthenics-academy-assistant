@@ -10,7 +10,7 @@
 
   async function load(){
     if (M) return M;
-    const [app, auth, fs] = window.__CAC_FB_TEST ? window.__CAC_FB_TEST :
+    const [app, auth, fs] = window.__CAC_FB_TEST ? await window.__CAC_FB_TEST :
       await Promise.all([import(B + "firebase-app.js"), import(B + "firebase-auth.js"), import(B + "firebase-firestore.js")]);
     const a = app.initializeApp(cfg);
     let au; try { au = auth.initializeAuth(a, { persistence: [auth.indexedDBLocalPersistence, auth.browserLocalPersistence], popupRedirectResolver: auth.browserPopupRedirectResolver }); } catch (_) { au = auth.getAuth(a); }
@@ -38,17 +38,21 @@
     const colRef = (path, cons) => { cons = cons || []; const q = () => cons.length ? fs.query(fs.collection(d, path), ...cons) : fs.collection(d, path); return {
       doc: id => docRef(path + "/" + (id || fs.doc(fs.collection(d, path)).id)),
       add: async data => { const r = await fs.addDoc(fs.collection(d, path), data); return { id: r.id }; },
+      where: (f, op, v) => colRef(path, [...cons, fs.where(f, op, v)]),
       orderBy: (f, dir) => colRef(path, [...cons, fs.orderBy(f, dir || "asc")]),
       limit: n => colRef(path, [...cons, fs.limit(n)]),
       get: async () => sCol(await fs.getDocs(q())),
       onSnapshot: (cb, err) => fs.onSnapshot(q(), s => cb(sCol(s)), e => err && err(e))
     }; };
-    return { doc: docRef, collection: colRef };
+    /* several changes that land together or not at all: [["set"|"patch"|"delete", path, data]]. "patch" takes dotted field names as they are. */
+    const batch = ops => { const b = fs.writeBatch(d);
+      for (const [op, path, data] of ops) { const r = fs.doc(d, path); if (op === "set") b.set(r, data); else if (op === "patch") b.update(r, data); else b.delete(r); }
+      return b.commit(); };
+    /* v2: groups are members-only (firestore.rules), found by memberIds and joined through invites/{code} */
+    return { v2: true, doc: docRef, collection: colRef, batch, gone: fs.deleteField(), plus: x => fs.arrayUnion(x), minus: x => fs.arrayRemove(x) };
   }
   function userObj(u){
-    const fs = M.fs, d = FB.db;
-    return { id: async () => u.uid, isOwner: async () => false, can: async () => true, email: u.email,
-      profiles: async ids => { const out = {}; await Promise.all(ids.map(async id => { try { const s = await fs.getDoc(fs.doc(d, "people/" + id)); if (s.exists()) out[id] = { name: s.data().name || "" }; } catch (_) {} })); return out; } };
+    return { id: async () => u.uid, isOwner: async () => false, can: async () => true, email: u.email };
   }
   /* first sign-in on this phone: copy what was saved on the phone into the account (never overwrites) */
   async function migrate(u, note){
@@ -65,7 +69,11 @@
   }
   async function finish(u, note){
     CUR = u;
-    try { await withTimeout(M.fs.setDoc(M.fs.doc(FB.db, "people/" + u.uid), { name: u.displayName || (u.email || "").split("@")[0], email: u.email || "" }, { merge: true }), 8000); }
+    /* the app used to keep a shared list with your name and email, and a stats card everyone could read: remove yours */
+    const clean = "cac-shared-lists-" + u.uid;
+    try { if (localStorage.getItem(clean) !== window.CAC_VERSION) {
+      await withTimeout(Promise.all(["people/", "athletes/"].map(c => M.fs.deleteDoc(M.fs.doc(FB.db, c + u.uid)))), 8000);
+      localStorage.setItem(clean, window.CAC_VERSION); } }
     catch (e) { /* tell the owner plainly when the Firebase setup is incomplete */
       const w = e && e.code === "permission-denied" ? "Signed in, but the database rules block saving. Paste firestore.rules into Firestore → Rules and Publish."
         : e && (e.code === "not-found" || e.code === "failed-precondition") ? "Signed in, but there's no Firestore database yet. Create one in the Firebase console."
@@ -119,6 +127,7 @@
         <button class="au-go" id="auGo" type="submit">Sign in</button>
         <div class="au-row"><button type="button" class="au-link" id="auMode">Create account</button><button type="button" class="au-link" id="auForgot">Forgot password?</button></div>
         <button type="button" class="au-skip" id="auSkip">Use without an account</button>
+        <a class="au-link" style="text-align:center;text-decoration:none" href="privacy.html" target="_blank" rel="noopener">Privacy</a>
       </form>`;
       document.body.appendChild(el);
       const $ = s => el.querySelector(s), msg = (t, err) => { const m = $("#auMsg"); m.textContent = t || ""; m.classList.toggle("err", !!err); };
@@ -169,6 +178,20 @@
   let STATE = "starting", ERRMSG = "";
   window.CAC_ACCOUNT = () => ({ email: CUR ? CUR.email : null, state: STATE, err: ERRMSG });
   window.CAC_SIGNOUT = async () => { try { await M.auth.signOut(FB.au); } catch (_) {} try { localStorage.removeItem(SKIP); } catch (_) {} location.reload(); };
+  /* deleting an account: Google and Firebase want a sign-in from the last few minutes first */
+  const usesPassword = () => !!CUR && CUR.providerData.some(p => p.providerId === "password");
+  window.CAC_FRESH = () => ({ password: usesPassword(), fresh: !!CUR && Date.now() - new Date(CUR.metadata.lastSignInTime).getTime() < 3 * 60e3 });
+  window.CAC_REAUTH = async pw => {
+    try {
+      if (usesPassword()) await M.auth.reauthenticateWithCredential(CUR, M.auth.EmailAuthProvider.credential(CUR.email, pw));
+      else await M.auth.reauthenticateWithPopup(CUR, new M.auth.GoogleAuthProvider());
+    } catch (e) { throw new Error(["auth/invalid-credential", "auth/wrong-password"].includes(e.code) ? "That password is incorrect." : e.code === "auth/user-mismatch" ? "That's a different Google account." : e.code === "auth/network-request-failed" || e.code === "auth/too-many-requests" ? ERR[e.code] : "Couldn't confirm it's you. Sign out, sign in again, then come straight back here."); }
+  };
+  window.CAC_DELETE_LOGIN = async () => {
+    const id = CUR.uid; await M.auth.deleteUser(CUR);
+    try { ["cac-local-db", "cac-cards", "cac-pod-day", "cac-groups-v2", "cac-migrated-" + id, "cac-shared-lists-" + id, SKIP].forEach(k => localStorage.removeItem(k)); } catch (_) {}
+    try { await withTimeout(M.fs.terminate(FB.db).then(() => M.fs.clearIndexedDbPersistence(FB.db)), 5000); } catch (_) {}
+  };
   window.CAC_SIGNIN = () => { try { localStorage.removeItem(SKIP); } catch (_) {} location.reload(); };
   window.CAC_AUTH = async () => {
     STATE = "loading";
