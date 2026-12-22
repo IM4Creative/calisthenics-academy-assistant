@@ -10,6 +10,9 @@ missing = [f for c in clips.values() for f in (c["f"], c["p"]) if not (root / "c
 assert not missing, f"coach files missing, run phone_pack.py again: {missing}"
 # the coach: file names carry a hash of what is inside, so a redrawn move always reaches phones
 src = src.replace("/*CLIPS*/{}/*END*/", (root / "coach" / "clips.json").read_text(encoding="utf-8"))
+icons = json.loads((root / "coach" / "icons.json").read_text(encoding="utf-8"))
+assert (root / "coach" / icons["f"]).exists(), "icon picture missing, run icons_pack.py again"
+src = src.replace("/*ICONS*/null/*END*/", json.dumps(icons, separators=(",", ":")))
 ver = hashlib.sha1((src + "".join((root / f).read_text(encoding="utf-8") for f in ("auth.js", "firebase-config.js", "sw.template.js", "manifest.webmanifest"))).encode()).hexdigest()[:10]
 
 HEAD = """<!doctype html>

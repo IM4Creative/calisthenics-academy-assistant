@@ -19,7 +19,7 @@ Export a backup now and then; it's also how you move to a new phone.
 ## Accounts (Google or email + password)
 Signing in syncs your progress across devices and turns on Groups (create a crew, invite links, events,
 each other's stats) and shared athlete cards. Without an account the app still works and saves progress
-on the phone; the Groups tab shows a Sign in button.
+on the phone; Groups (inside the You tab) shows a Sign in button.
 
 ### One-time Firebase setup (free, about 5 minutes)
 1. Go to https://console.firebase.google.com → **Create a project** (Analytics not needed).
@@ -44,6 +44,9 @@ The cartoon coach is a set of pictures in `coach/` (not video, so it plays in Lo
 `coach/clips.json` lists them; `build.py` puts that list in the app and stops if a file is missing.
 All 126 moves have a coach. A clip named after the move's id is used by itself; moves that share a clip have a line in
 `COACH_MOVES` in `src/coach.html`. The clips are made in the Blender folder, outside this repo.
+
+The icons are one picture, `coach/icons.<hash>.webp`, listed in `coach/icons.json`. A workout shows its key move
+(`KEYMOVE` in `src/coach.html`).
 
 ## Updating
 `src/coach.html` is the same file the Claude artifact runs. After changing it:
