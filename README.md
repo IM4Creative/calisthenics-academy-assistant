@@ -42,7 +42,7 @@ Forgot your password? Tap **Forgot password?** on the sign-in screen for a reset
 ## The coach
 The cartoon coach is a set of pictures in `coach/` (not video, so it plays in Low Power Mode and offline).
 `coach/clips.json` lists them; `build.py` puts that list in the app and stops if a file is missing.
-Moves without a coach clip show the stick figure. To give a move the coach, add its clip, then add a line to
+All 126 moves have a coach. A clip named after the move's id is used by itself; moves that share a clip have a line in
 `COACH_MOVES` in `src/coach.html`. The clips are made in the Blender folder, outside this repo.
 
 ## Updating

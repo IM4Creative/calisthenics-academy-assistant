@@ -2433,7 +2433,7 @@ function mountRun(){
   if(work&&ref&&ref.hold){br.hidden=false;br.querySelector("span").textContent="Breathe slowly";br.style.setProperty("--b",.8)}
   runCoach.play(ref,{key,move:m,
     onBreath:moving?(n,e)=>{br.hidden=false;tl.hidden=!CLIPS[ref.clip].r;const t={ready:"Ready",easy:"Breathe steadily",in:"Breathe in",hold:"Hold",out:"Breathe out"}[n],s=br.querySelector("span");if(s.textContent!==t)s.textContent=t;const up=runCoach.o.up;if(n==="in"||n==="out"){runCoach.o.up=n==="in"?.4+.6*e:1-.6*e;br.style.setProperty("--b",runCoach.o.up.toFixed(2))}else if(n==="easy")br.style.setProperty("--b",.8);else if(up==null)br.style.setProperty("--b",.4)}:null,
-    onRep:moving?n=>{tl.querySelector("b").textContent=n;[tl,$("#sparks")].forEach((x,i)=>{const c=i?"go":"hop";x.classList.remove(c);void x.offsetWidth;x.classList.add(c)});if(PREF.tRep!=="off"&&PREF.tTone!=="off")tone(REP_NOTES[(n-1)%6],0,.4,"triangle",.1)}:null});
+    onRep:moving?n=>{tl.querySelector("b").textContent=n;[tl,$("#sparks")].forEach((x,i)=>{const c=i?"go":"hop";x.classList.remove(c);void x.offsetWidth;x.classList.add(c)});if(PREF.tRep!=="off"&&PREF.tTone!=="off"&&CLIPS[ref.clip].n/CLIPS[ref.clip].r>36)tone(REP_NOTES[(n-1)%6],0,.4,"triangle",.1)}:null});
   if(nx&&!rest){const r=coachFor(nx.move,nx.set);if(r)film(r.clip).catch(()=>{})}
 }
 
