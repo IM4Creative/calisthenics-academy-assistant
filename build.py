@@ -27,6 +27,17 @@ HEAD = """<!doctype html>
 <meta name="theme-color" content="#0B2B3A">
 <script>try{var t=(JSON.parse(localStorage.getItem("cac-prefs"))||{}).theme;if(!localStorage.getItem("cac-dusk")||!t)t="dark";if(t!=="auto")document.documentElement.setAttribute("data-theme",t)}catch(_){document.documentElement.setAttribute("data-theme","dark")}</script>
 <meta name="format-detection" content="telephone=no">
+<meta name="description" content="Train with your crew. Free bodyweight coach: skill tree, guided timer and training log.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Calisthenics Academy Coach">
+<meta property="og:title" content="Come train with us">
+<meta property="og:description" content="Train with your crew. Free bodyweight coach: skill tree, guided timer and training log.">
+<meta property="og:url" content="https://im4creative.github.io/calisthenics-academy-assistant/">
+<meta property="og:image" content="https://im4creative.github.io/calisthenics-academy-assistant/icons/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Three cartoon coaches doing a handstand, a pull-up and an L-sit on floating islands">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <script>window.CAC_STANDALONE=true;window.CAC_VERSION="%s";</script>

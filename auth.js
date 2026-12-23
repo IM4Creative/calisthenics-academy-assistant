@@ -84,6 +84,18 @@
     return { db: adapter(), user: userObj(u), uid: u.uid };
   }
 
+  /* ---------- opened from an invite link: which group is it? Works before you sign in (firestore.rules lets anyone with the exact code read its invite) ---------- */
+  const inviteCode = () => { const m = (location.hash || "").match(/^#join-([a-z0-9]{8,20})$/i); return m ? m[1].toLowerCase() : null; };
+  /* the group's name, picture and description; {missing:true} when the link was reset; null when we can't tell (offline) */
+  window.CAC_INVITE = async code => {
+    try {
+      const s = await withTimeout(M.fs.getDoc(M.fs.doc(FB.db, "invites/" + code)), 8000);
+      if (!s.exists()) return s.metadata && s.metadata.fromCache ? null : { missing: true };
+      const i = asObj(cleanDeep(s.data())), name = asStr(i.name);
+      return name ? { id: asStr(i.gid), name, about: asStr(i.about), icon: i.icon, grad: i.grad, av: asObj(i.av) } : null;
+    } catch (_) { return null; }
+  };
+
   /* ---------- sign-in screen ---------- */
   const ERR = { "auth/invalid-email": "That email address doesn't look right.", "auth/missing-password": "Enter your password.",
     "auth/invalid-credential": "Email or password is incorrect.", "auth/wrong-password": "Email or password is incorrect.", "auth/user-not-found": "No account with that email. Tap Create account.",
@@ -94,11 +106,15 @@
   function screen(){
     return new Promise(resolve => {
       const el = document.createElement("div"); el.id = "authScreen"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Sign in");
-      let mode = "in";
-      const css = `#authScreen{position:fixed;inset:0;z-index:200;background:var(--bg,#F2F4F5);color:var(--ink,#0F1113);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:max(24px,env(safe-area-inset-top)) 22px max(24px,env(safe-area-inset-bottom));overflow-y:auto;font-family:var(--font,system-ui)}
-      #authScreen .au{width:100%;max-width:380px;display:grid;gap:12px}
+      const code = inviteCode(); let mode = "in", inv = null;
+      const css = `#authScreen{position:fixed;inset:0;z-index:200;background:var(--bg,#F2F4F5);color:var(--ink,#0F1113);display:flex;flex-direction:column;align-items:center;padding:max(24px,env(safe-area-inset-top)) 22px max(24px,env(safe-area-inset-bottom));overflow-y:auto;font-family:var(--font,system-ui)}
+      #authScreen .au{margin:auto 0;width:100%;max-width:380px;display:grid;gap:12px}
       #authScreen .au-logo{width:96px;height:96px;justify-self:center;margin-bottom:4px}
       #authScreen h2{margin:0;text-align:center;font-size:1.6rem;font-weight:800}
+      #authScreen .au-logo.inv{width:auto;height:auto}
+      #authScreen .au-kick{text-align:center;color:var(--teal,#0E97AE);font-weight:800;font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;margin-bottom:-6px}
+      #authScreen .au-about{text-align:center;font-weight:600;margin:-4px 0 4px;overflow-wrap:anywhere}
+      #authScreen h2{overflow-wrap:anywhere}
       #authScreen .au-sub{text-align:center;color:var(--muted,#5B636A);font-weight:600;font-size:.92rem;margin:-6px 0 6px}
       #authScreen label{display:grid;gap:5px;font-weight:700;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#5B636A)}
       #authScreen input{font:inherit;font-size:16px;font-weight:600;text-transform:none;letter-spacing:0;color:var(--ink,#0F1113);min-height:50px;padding:0 14px;border-radius:12px;border:1px solid var(--rule,#E5E9EC);background:var(--panel,#fff)}
@@ -117,7 +133,8 @@
       #authScreen [hidden]{display:none!important}`;
       el.innerHTML = `<style>${css}</style><form class="au" novalidate>
         <div class="au-logo">${typeof logoSVG === "function" ? logoSVG("", { mark: true }) : ""}</div>
-        <h2 id="auH">Welcome back</h2><div class="au-sub" id="auSub">Sign in to sync your training and join groups.</div>
+        <div class="au-kick" id="auKick" hidden>You're invited</div>
+        <h2 id="auH">Welcome back</h2><p class="au-about" id="auAbout" hidden></p><div class="au-sub" id="auSub">Sign in to sync your training and join groups.</div>
         <button type="button" class="au-google" id="auGoogle"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button>
         <div class="au-or"><span>or use email</span></div>
         <label id="auNameL" hidden>Name<input id="auName" autocomplete="name" placeholder="What your crew calls you"></label>
@@ -131,12 +148,19 @@
       </form>`;
       document.body.appendChild(el);
       const $ = s => el.querySelector(s), msg = (t, err) => { const m = $("#auMsg"); m.textContent = t || ""; m.classList.toggle("err", !!err); };
-      const setMode = m => { mode = m; const up = m === "up";
-        $("#auH").textContent = up ? "Create your account" : "Welcome back";
-        $("#auSub").textContent = up ? "Your email keeps your progress safe and synced." : "Sign in to sync your training and join groups.";
+      const words = () => { const up = mode === "up", join = !!code && !(inv && inv.missing);
+        $("#auKick").hidden = !join;
+        $("#auH").textContent = join ? "Join " + (inv ? inv.name : "your friend's group") : up ? "Create your account" : "Welcome back";
+        $("#auSub").textContent = inv && inv.missing ? "This invite link no longer works. Ask your friend for a new one."
+          : join ? (up ? "Create a free account to join." : "Sign in to join.") : up ? "Your email keeps your progress safe and synced." : "Sign in to sync your training and join groups."; };
+      const setMode = m => { mode = m; const up = m === "up"; words();
         $("#auNameL").hidden = !up; $("#auGo").textContent = up ? "Create account" : "Sign in";
         $("#auMode").textContent = up ? "I have an account" : "Create account"; $("#auForgot").hidden = up;
         $("#auPass").autocomplete = up ? "new-password" : "current-password"; msg(""); };
+      if (code) { setMode("up");   // most people with an invite are new here
+        window.CAC_INVITE(code).then(i => { inv = i; words(); if (!i || i.missing) return;
+          const l = $(".au-logo"); l.classList.add("inv"); l.innerHTML = gAv(i, "big");
+          if (i.about) { $("#auAbout").textContent = i.about; $("#auAbout").hidden = false; } }); }
       $("#auMode").onclick = () => setMode(mode === "up" ? "in" : "up");
       $("#auGoogle").onclick = async () => {
         const g = $("#auGoogle"); g.disabled = true; msg("Opening Google…");
@@ -171,7 +195,7 @@
           el.remove(); resolve(res);
         } catch (e) { go.disabled = false; msg(ERR[e.code] || "Something went wrong. Try again.", true); }
       };
-      setTimeout(() => $("#auEmail").focus(), 50);
+      if (!code) setTimeout(() => $("#auEmail").focus(), 50);   // with an invite, the keyboard would cover the group's name
     });
   }
 

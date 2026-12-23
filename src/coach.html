@@ -3166,7 +3166,9 @@ async function groupAction2(a,t,id){
 }
 async function joinPrompt(code){
   code=String(code||"").trim().toLowerCase();if(!code)return toast("Enter an invite code.");
-  if(STANDALONE&&S.local)return openSheet(panel("teal","You're Invited",`<div class="pbody stack" style="text-align:center"><h2>Join your friend's group</h2><div class="hint">Groups need an account. Sign in and the invite opens again. Your progress comes with you.</div></div>`),window.CAC_SIGNIN?`<button class="btn go" data-signin="1">Sign in</button>`:"");
+  if(STANDALONE&&S.local){const i=window.CAC_INVITE&&/^[a-z0-9]{8,20}$/.test(code)?await window.CAC_INVITE(code):null;
+   if(i&&i.missing)return openSheet(panel("teal","Invite",`<div class="empty"><h3>Invite not found</h3>This link may have been reset by the group owner. Ask them for a new one.</div>`));
+   return openSheet(panel("teal","You're Invited",`<div class="pbody stack" style="text-align:center;justify-items:center;align-items:center">${i?gAv(i,"big"):""}<h2>Join ${i?esc(i.name):"your friend's group"}</h2>${i&&i.about?`<p style="margin:0">${esc(i.about)}</p>`:""}<div class="hint">Groups need an account. Sign in and the invite opens again. Your progress comes with you.</div></div>`),window.CAC_SIGNIN?`<button class="btn go" data-signin="1">Sign in to join</button>`:"")}
   let g=S.groups.find(x=>x.code===code);
   if(!g&&V2()&&/^[a-z0-9]{8,20}$/.test(code)){
     try{const s=await S.db.doc("invites/"+code).get();if(s.exists){const i=asObj(cleanDeep(s.data()));g=S.groups.find(x=>x.id===i.gid)||{id:asStr(i.gid),name:asStr(i.name),about:asStr(i.about),icon:i.icon,grad:i.grad,av:asObj(i.av)};S.invite=g}}
@@ -3181,7 +3183,7 @@ async function joinGroup(gid,code){
   try{if(V2())await S.db.batch([["patch","groups/"+gid,{["members."+S.uid]:myEntry("member",code),memberIds:S.db.plus(S.uid)}]]);else await S.db.doc("groups/"+gid).update({members:{[S.uid]:{at:new Date().toISOString(),role:"member",...(myAv()?{av:myAv()}:{})}}});toast(`Welcome to ${g.name}!`);try{history.replaceState(null,"",location.pathname+location.search)}catch(_){}closeSheet();S.tab="groups";render();if(await waitFor(()=>isMember(S.groups.find(x=>x.id===gid))))groupSheet(gid)}
   catch(_){toast(V2()?"Couldn't join. The invite may have been reset, or the group is full (50 people).":"Couldn't join. You may need edit access to this app to join groups.")}
 }
-function checkInviteHash(){const m=(location.hash||"").match(/^#join-([a-z0-9]{4,20})$/i);if(m&&S.groups&&S.ready&&S.uid){const c=m[1].toLowerCase();if(S.lastInvite===c)return;S.lastInvite=c;S.tab="groups";render();joinPrompt(c)}}
+function checkInviteHash(){const m=(location.hash||"").match(/^#join-([a-z0-9]{4,20})$/i);if(m&&S.groups&&S.ready&&S.uid&&(!V2()||S.gLoaded)){const c=m[1].toLowerCase();if(S.lastInvite===c)return;S.lastInvite=c;S.tab="groups";render();joinPrompt(c)}}
 document.addEventListener("input",e=>{if(e.target&&e.target.id==="gName"&&S.gdraft){const pv=$("#avPrev-g");if(pv&&pv.firstElementChild)pv.firstElementChild.outerHTML=avHTML(S.gdraft,e.target.value||"Group","xl",S.gdraft.seed)}});
 {let sx=null,sy=0;document.addEventListener("touchstart",e=>{sx=e.target.closest&&e.target.closest("#rDeck")?e.touches[0].clientX:null;sy=e.touches[0].clientY},{passive:true});
  document.addEventListener("touchend",e=>{if(sx==null)return;const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;sx=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.4&&S.tab==="home"){S.homeIdx=(S.homeIdx||0)+(dx<0?1:-1);S.hdir=dx<0?1:-1;render()}},{passive:true});}
@@ -3923,8 +3925,10 @@ let SEED={movements:[],workouts:[]};try{SEED=JSON.parse(document.getElementById(
   if(canW){try{const c=USER.can&&await USER.can("data.write");if(c===false)canW=false}catch(_){}}
   S.db=db||null;S.uid=uid||"local";S.pdb=canW?db:LocalDB();S.local=!!S.pdb.local;
   if(USER&&uid){try{S.isAdmin=!!(USER.isOwner&&await USER.isOwner())}catch(_){}}
-  let pending=5;const settle=()=>{if(--pending<=0&&!S.ready){S.ready=true}render()};
-  setTimeout(()=>{if(!S.ready){S.ready=true;render()}},4000);
+  /* an invite waits for both the app and your groups, whichever is last */
+  const readyNow=()=>{S.ready=true;setTimeout(checkInviteHash,300)};
+  let pending=5;const settle=()=>{if(--pending<=0&&!S.ready)readyNow();render()};
+  setTimeout(()=>{if(!S.ready){readyNow();render()}},4000);
   const onErr=()=>toast("Live updates paused. Your library is still here; reopen the page to reconnect.");
   if(V2()){
     /* the library ships in the app, so nothing is read for it; groups are only the ones I'm in */
@@ -3932,7 +3936,7 @@ let SEED={movements:[],workouts:[]};try{SEED=JSON.parse(document.getElementById(
     upgradeOldGroups().finally(()=>db.collection("groups").where("memberIds","array-contains",uid).limit(20).onSnapshot(s=>{
       S.groups=s.docs.map(d=>cleanGroup(d.id,d.data()));S.groups.forEach(g=>memberIds(g).forEach(id=>{if(g.members[id].name)S.names[id]=g.members[id].name}));
       const has=new Set(S.groups.map(g=>g.id));Object.keys(S.cards).forEach(k=>{if(!has.has(k)){delete S.cards[k];delete S.cardsAt[k]}});S.athletes=Object.assign({},...Object.values(S.cards));
-      syncEventSubs();settle();syncMyGroups();setTimeout(checkInviteHash,300)},()=>{S.groups=[];settle();setTimeout(checkInviteHash,300)}));
+      S.gLoaded=true;syncEventSubs();settle();syncMyGroups();setTimeout(checkInviteHash,300)},()=>{S.groups=[];S.gLoaded=true;settle();setTimeout(checkInviteHash,300)}));
   }else if(db){
     /* the shared database wins when it has data; an empty or unreachable one leaves the bundled library in place */
     db.collection("movements").onSnapshot(s=>{if(s.docs.length)S.movements=byOrder(s.docs.map(d=>({id:d.id,...d.data()})));settle()},()=>{settle()});

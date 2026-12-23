@@ -99,14 +99,14 @@ service cloud.firestore {
       }
     }
 
-    // what an invite link shows before you join. You need the exact code: nobody can list these.
+    // what an invite link shows, before you join or even sign in. You need the exact code: nobody can list these.
     match /invites/{code} {
       function mine(gid) { return getAfter(groupPath(gid)).data.ownerId == uid() && getAfter(groupPath(gid)).data.code == code; }
       function inviteOK(i) {
         return i.keys().hasOnly(['gid', 'name', 'about', 'icon', 'grad', 'av']) && i.gid is string
           && text(i, 'name', 60) && text(i, 'about', 280) && text(i, 'icon', 30) && text(i, 'grad', 30) && photoOK(i);
       }
-      allow get: if signedIn();
+      allow get: if true;
       allow create: if signedIn() && inviteOK(request.resource.data) && mine(request.resource.data.gid);
       allow update: if signedIn() && inviteOK(request.resource.data) && request.resource.data.gid == resource.data.gid && mine(resource.data.gid);
       allow delete: if signedIn() && group(resource.data.gid).ownerId == uid();

@@ -38,7 +38,7 @@ on the phone; Groups (inside the You tab) shows a Sign in button.
 
 The first time you sign in on a phone, anything you already saved on that phone moves into your account.
 ### Who can see what
-- **Groups are invite only.** `invites/<code>` holds the preview an invite link shows; joining needs the exact code. 50 people a group at most.
+- **Groups are invite only.** `invites/<code>` holds the preview an invite link shows (name, picture, description). Anyone with the exact code can read it, even before signing in; joining needs the code and an account. 50 people a group at most.
 - **Stats cards** live inside each group (`groups/<id>/cards`), so only its members can read them. There is no app-wide board.
 - **Nothing shared holds an email.** The old `people` and `athletes` lists are no longer written; each person's entry is removed when they next open the app.
 - One open reads about 5 records, plus one for each workout that person has logged. The free plan allows 50,000 reads a day.
