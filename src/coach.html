@@ -1134,6 +1134,20 @@ body.home{background:var(--sky2)!important}
 body.home .remote{gap:0}
 body.home .r-status{background:var(--panel);border-radius:22px;box-shadow:var(--lift);padding:10px 12px;border:0}
 body.home .r-note{align-self:center;margin-top:8px;border-radius:99px;background:var(--panel);box-shadow:var(--lift);text-align:center}
+.h-crew{display:flex;align-items:center;gap:8px;margin-top:8px;padding:9px 12px 9px 10px;border-radius:22px;background:var(--panel);box-shadow:var(--lift);z-index:3}
+.hc-main{appearance:none;border:0;background:none;color:var(--ink);padding:0;flex:1;min-width:0;min-height:44px;display:flex;align-items:center;gap:11px;text-align:left}
+.hc-main .date-blk{width:46px;height:50px}
+.hc-ic{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--panel2);flex:none}.hc-ic svg{width:22px;height:22px}
+.hc-t{display:grid;gap:2px;min-width:0}.hc-t>b{font-weight:800;font-size:1rem;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc-t>small{font-weight:600;font-size:.8rem;line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc-who{display:flex;align-items:center}.hc-who .g-av.xs{width:20px;height:20px;font-size:.55rem;margin-right:-5px}.hc-who .g-av+span{margin-left:11px}.hc-who>span:last-child{overflow:hidden;text-overflow:ellipsis}
+.hc-go{appearance:none;border:0;flex:none;min-height:44px;padding:0 16px;border-radius:99px;background:var(--teal);color:#0F1113;font-weight:800;font-size:.88rem;white-space:nowrap}.hc-go:disabled{opacity:.5}
+.hc-in{flex:none;font-weight:800;font-size:.85rem;color:var(--link)}.hc-in::before{content:"✓ "}
+.hc-x{appearance:none;border:0;background:none;color:var(--muted);width:44px;height:44px;flex:none;font-size:.95rem}
+/* short phones, and Safari with its bars showing: the coach keeps his space */
+@media (max-height:720px){.h-crew{padding-block:6px}.hc-t>b{font-size:.95rem}.hc-go{padding:0 13px}.hc-main{gap:9px}.h-crew.ev .hc-t small:last-child{display:none}body.home .r-note:has(~.h-crew){display:none}
+  body.home .h-crew~.h-say{margin-top:8px;padding:6px 14px;font-size:.82rem;max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.h-crew~.h-say::after{display:none}}
+@media (max-height:480px){.h-crew{display:none}}
 .h-say{position:relative;align-self:center;max-width:min(88%,330px);margin-top:14px;padding:11px 18px;border-radius:20px;background:var(--panel);color:var(--ink);box-shadow:var(--lift);font-weight:700;font-size:.95rem;line-height:1.3;text-align:center;text-wrap:balance;z-index:3}
 .h-say::after{content:"";position:absolute;left:50%;bottom:-8px;width:18px;height:18px;margin-left:-9px;background:inherit;transform:rotate(45deg);border-radius:4px}
 .h-stage{position:relative;flex:1;min-height:0;margin:0 -16px}
@@ -2732,6 +2746,35 @@ function evRow(e,showGroup=true){
     <div class="main"><h3>${esc(e.title)}</h3><div class="sub">${esc(fmtWhen(e))}${e.location?` · ${esc(e.location)}`:""}</div><div class="sub">${showGroup&&g?esc(g.name)+" · ":""}${going} going${(e.workouts||[]).length?` · ${(e.workouts||[]).length} workout${e.workouts.length>1?"s":""}`:""}</div></div>
     <span class="end">${me==="going"?`<span class="done">Going</span>`:me==="maybe"?`<span class="tag lv">Maybe</span>`:""}</span></button>`;
 }
+/* Home's crew card: the next event I haven't turned down, else my crew, else a way in to one */
+const evTime=d=>d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}).replace(":00","");
+function evSoon(e){
+  const d=evDate(e),t=new Date();t.setHours(0,0,0,0);const x=new Date(d);x.setHours(0,0,0,0);const n=Math.round((x-t)/864e5);
+  if(d<=Date.now())return "Happening now";
+  return `${n===0?"Today":n===1?"Tomorrow":n<7?d.toLocaleDateString(undefined,{weekday:"long"}):d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})}, ${evTime(d)}`;
+}
+function crewCard(){
+  if(document.documentElement.classList.contains("no-auth")||(!STANDALONE&&S.local)||(V2()&&!S.gLoaded))return "";
+  const mine=myGroups(),card=(cls,open,lead,h,lines,end)=>`<section class="h-crew ${cls}" aria-label="Your crew"><button class="hc-main" ${open}>${lead}<span class="hc-t"><b>${h}</b>${lines.filter(Boolean).map(l=>`<small>${l}</small>`).join("")}</span></button>${end}</section>`;
+  if(!mine.length){
+    let off=null;try{off=localStorage.getItem("cac-nocrew")}catch(_){}
+    return off?"":card("",`data-tab="groups"`,`<span class="hc-ic">${RI.group}</span>`,"Train with a crew",["Start one, or join with a code"],`<button class="hc-x" data-nocrew="1" aria-label="Hide this">✕</button>`);
+  }
+  const e=upcoming(1000).find(x=>(x.rsvps||{})[S.uid]!=="no"&&mine.some(g=>g.id===x.gid));
+  if(e){
+    const g=mine.find(x=>x.id===e.gid),d=evDate(e),k=`${esc(e.gid)}|${esc(e.id)}`,me=(e.rsvps||{})[S.uid];
+    const going=Object.entries(e.rsvps||{}).filter(([id,v])=>v==="going"&&isMemberId(g,id)).map(([id])=>id);
+    return card("ev",`data-event="${k}"`,`<span class="date-blk"><b>${d.getDate()}</b><small>${esc(d.toLocaleDateString(undefined,{month:"short"}))}</small></span>`,esc(e.title),
+      [esc(evSoon(e))+(e.location?` · ${esc(e.location)}`:""),`<span class="hc-who">${going.slice(0,3).map(id=>userAv(id,"xs round",g)).join("")}<span>${going.length?`${going.length} going`:"Be the first in"}${mine.length>1?` · ${esc(g.name)}`:""}</span></span>`],
+      me==="going"?`<span class="hc-in">Going</span>`:`<button class="hc-go" data-crewgo="${k}" aria-label="I'm in for ${esc(e.title)}">I'm in</button>`);
+  }
+  /* nothing planned: my biggest crew, and who has trained this week */
+  const g=mine.slice().sort((a,b)=>memberIds(b).length-memberIds(a).length)[0],ids=memberIds(g),known=mine.slice(0,20).every(x=>S.events[x.id]);
+  if(ids.length>1)setTimeout(()=>loadCards(g.id),0);
+  const wk=wkKey(todayISO()),act=ids.filter(id=>id===S.uid?S.logs.some(l=>wkKey(l.date)===wk):curWeek(cardOf(id)).n>0);
+  const line=ids.length<2?"Just you so far":act.length?`<span class="hc-who">${act.slice(0,3).map(id=>userAv(id,"xs round",g)).join("")}<span>${act.length} trained this week</span></span>`:`${ids.length} members · nothing planned`;
+  return card("",`data-group="${esc(g.id)}"`,gAv(g),esc(g.name),[line],!known?"":ids.length<2?`<button class="hc-go" data-ginv="${esc(g.id)}">Invite</button>`:`<button class="hc-go" data-g="host" data-i="${esc(g.id)}" aria-label="Plan a session">Plan</button>`);
+}
 function eventTeaser(){const e=upcoming(1)[0];if(!e||evDate(e)-Date.now()>7*864e5)return "";return panel("teal","Next Group Event",`<div class="list">${evRow(e)}</div>`)}
 function groupsNotice(){if(!(!S.db||S.local))return "";
   if(STANDALONE)return `<div class="gate-note"><b>Sign in to use Groups</b><span>Create a crew, join friends with an invite link, plan events and see each other's stats. Sign in with Google or your email; your workouts come with you.</span>${window.CAC_SIGNIN?`<button class="btn" data-signin="1" style="min-height:44px;justify-self:start">Sign in</button>`:""}</div>`;
@@ -3208,7 +3251,7 @@ function homePicks(){
   const steps=[];nearest(4).forEach(target=>reqs(target).forEach(r=>{const w=WMAP[r.id];if(w&&isUnlocked(w)&&r.have<r.need)steps.push({w,left:r.need-r.have,target})}));
   steps.sort((a,b)=>a.left-b.left);
   const st=steps.filter(x=>x.left===(steps[0]||{}).left);const s1=pickOne(st);
-  if(s1)add(s1.w,`${s1.left} more ${s1.left===1?"completion unlocks":"completions unlock"} ${s1.target.name}`,"unlock");
+  if(s1)add(s1.w,`${s1.left} more to unlock ${s1.target.name}`,"unlock");
   /* 3. balance: the branch you've neglected longest */
   const last={};S.logs.forEach(l=>{const b=(WMAP[l.workoutId]||{}).branch||l.branch;if(b&&(!last[b]||l.date>last[b]))last[b]=l.date});
   const brs=BRANCHES.map(([b])=>b).filter(b=>avail.some(w=>w.branch===b&&!used.has(w.id)));
@@ -3256,7 +3299,7 @@ function viewHome(){setTimeout(()=>{S.logoPlayed=true},0);
       <button class="h-go ${tone}" ${test?`data-test-go="${esc(w.id)}"`:`data-start="${esc(w.id)}" data-date="${todayISO()}"`} aria-label="Start ${esc(w.name)}">${RI.play}Start</button>
       <div class="h-sub"><button ${open}>${RI.info}Details</button><button data-shuffle="1">${RI.shuffle}Shuffle</button></div>`;
     S.homeW=w}
-  return `<div class="remote">${status}${S.local&&!STANDALONE?`<div class="r-note ok" style="background:var(--panel2)">Progress saves on this device. Sign in to Claude to sync it everywhere.</div>`:""}${deck}</div>`;
+  return `<div class="remote">${status}${S.local&&!STANDALONE?`<div class="r-note ok" style="background:var(--panel2)">Progress saves on this device. Sign in to Claude to sync it everywhere.</div>`:""}${crewCard()}${deck}</div>`;
 }
 function doubleBanner(){
   if(!isDouble(todayISO()))return "";
@@ -3844,6 +3887,8 @@ document.addEventListener("click",async e=>{
   if(t.dataset.g)return groupAction(t.dataset.g,t);
   if(t.dataset.group)return groupSheet(t.dataset.group);
   if(t.dataset.event){const [gid,eid]=t.dataset.event.split("|");S.evDel=null;return eventSheet(gid,eid)}
+  if(t.dataset.nocrew){try{localStorage.setItem("cac-nocrew","1")}catch(_){}toast("Hidden. Groups are under You.");return render()}
+  if(t.dataset.crewgo){const [gid,eid]=t.dataset.crewgo.split("|");t.disabled=true;buzz(15);try{await S.db.doc("groups/"+gid).collection("events").doc(eid).update({rsvps:{[S.uid]:"going"}})}catch(_){t.disabled=false;toast("Couldn't save your RSVP.")}return}
   if(t.dataset.gjoin)return joinGroup(t.dataset.gjoin,t.dataset.code);
   if(t.dataset.priv){S.gdraft.privacy=t.dataset.priv;document.querySelectorAll("[data-priv]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.priv===S.gdraft.privacy));return}
   if(t.dataset.rsvp){const [gid,eid,v]=t.dataset.rsvp.split("|");document.querySelectorAll("[data-rsvp]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.rsvp.endsWith("|"+v)));try{await S.db.doc("groups/"+gid).collection("events").doc(eid).update({rsvps:{[S.uid]:v}})}catch(_){toast("Couldn't save your RSVP.")}return}
