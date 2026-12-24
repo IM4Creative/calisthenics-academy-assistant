@@ -3140,9 +3140,11 @@ function groupForm(gid){
     ${g&&canManage(g)?(S.gDel===gid?`<div class="row"><span style="font-weight:700">Delete this group and its events?</span><button type="button" class="btn" style="background:var(--g-orange)" data-g="gdelyes" data-i="${esc(gid)}">Delete</button><button type="button" class="btn ghost" data-g="gdelno" data-i="${esc(gid)}">Keep</button></div>`:`<button type="button" class="btn ghost" data-g="gdel" data-i="${esc(gid)}" style="align-self:flex-start">Delete Group</button>`):""}
   </form>`),`<button class="btn go" data-g="gsave">${g?"Save Changes":"Create Group"}</button>`);
 }
+/* a new event starts on the coming Saturday at 9 AM */
+function nextSat(){const d=new Date();d.setDate(d.getDate()+(6-d.getDay()));d.setHours(9,0,0,0);if(d<=Date.now())d.setDate(d.getDate()+7);const z=n=>String(n).padStart(2,"0");return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`}
 function eventForm(gid,eid){
   const e=eid&&(S.events[gid]||[]).find(x=>x.id===eid);
-  const dt=e&&e.startsAt?e.startsAt.split("T"):[todayISO(),"09:00"];
+  const dt=e&&e.startsAt?e.startsAt.split("T"):[nextSat(),"09:00"];
   S.edraft={gid,id:eid||null,workouts:e?[...(e.workouts||[])]:[]};
   const pick=S.workouts.filter(w=>w.branch).map(w=>`<option value="${esc(w.name)}"></option>`).join("");
   openSheet(`<datalist id="evWList">${pick}</datalist>`+panel("teal",e?"Edit Event":"Host an Event",`<form class="pbody stack" id="eForm" autocomplete="off">
@@ -3197,6 +3199,9 @@ async function groupAction2(a,t,id){
   if(a==="esave"){
     const d=S.edraft,title=($("#eTitle")?.value||"").trim(),date=$("#eDate")?.value,time=$("#eTime")?.value;
     if(!title)return toast("Give the event a name.");if(!date||!time)return toast("Pick a date and start time.");
+    /* an old event can still be edited, as long as its time isn't moved into the past */
+    const was=d.id&&(S.events[d.gid]||[]).find(x=>x.id===d.id);
+    if(new Date(`${date}T${time}`)<=Date.now()&&!(was&&was.startsAt.slice(0,16)===`${date}T${time}`))return toast("That time has already passed. Pick a later one.");
     const body={title,startsAt:`${date}T${time}`,location:($("#eLoc")?.value||"").trim(),details:($("#eDetails")?.value||"").trim(),workouts:d.workouts,updatedAt:new Date().toISOString()};
     try{const col=S.db.doc("groups/"+d.gid).collection("events");
       if(d.id){await col.doc(d.id).update(body);toast("Event updated.");closeSheet();if(await waitFor(()=>(S.events[d.gid]||[]).find(x=>x.id===d.id&&x.title===title)))eventSheet(d.gid,d.id)}
